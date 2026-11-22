@@ -607,7 +607,18 @@
             padding: 8px 13px; font-size: 0.76rem; font-weight: 800; cursor: pointer; white-space: nowrap;
             box-shadow: 0 2px 5px rgba(124,58,237,0.18);
         }
-        .adhoc-task-card { border-left-width: 6px !important; }
+        .adhoc-task-card {
+            border-left-width: 6px !important;
+            background: #000000 !important;
+            border-color: #000000 !important;
+            color: #ffffff !important;
+        }
+        .adhoc-task-card .batsu-q-title,
+        .adhoc-task-card .batsu-meta,
+        .adhoc-task-card .adhoc-task-note { color: #ffffff !important; }
+        .adhoc-task-card .adhoc-task-badge:not(.adhoc-priority-high):not(.adhoc-priority-medium):not(.adhoc-priority-low) {
+            background: #ffffff; color: #000000; border-color: #ffffff;
+        }
         .adhoc-task-badge {
             display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
             background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd;
@@ -734,8 +745,8 @@
         .plan-date-summary-chip .task-priority-rank { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 5px; margin-right:5px; border-radius:999px; background:#f59e0b; color:#fff; font-size:.66rem; font-weight:900; vertical-align:middle; }
         .plan-date-summary-chip .task-priority-unset { background:#e2e8f0; color:#64748b; }
         .plan-date-summary-chip.active { background:#0f766e; color:#fff; border-color:#0f766e; }
-        .plan-date-summary-chip.adhoc { background:#faf5ff; border-color:#ddd6fe; color:#6d28d9; }
-        .plan-date-summary-chip.adhoc.active { background:#6d28d9; color:#fff; border-color:#6d28d9; }
+        .plan-date-summary-chip.adhoc,
+        .plan-date-summary-chip.adhoc.active { background:#000000; color:#ffffff; border-color:#000000; }
         .plan-date-summary-chip.completed {
             position:relative;
             cursor:not-allowed; pointer-events:none; opacity:1 !important;
@@ -3252,7 +3263,7 @@
         };
 
         const STORAGE_KEY = "multi_book_progress_v45"; 
-        let store = { books: JSON.parse(JSON.stringify(defaultBooks)), pastExams: JSON.parse(JSON.stringify(defaultPastExams)), adHocTasks: [], planPriorities: {}, homeworks: [], lessonGroups: [] };
+        let store = { books: JSON.parse(JSON.stringify(defaultBooks)), pastExams: JSON.parse(JSON.stringify(defaultPastExams)), adHocTasks: [], planPriorities: {}, homeworks: [], lessonGroups: [], dashboardSubjectOrder: [], dashboardBookOrder: {} };
         
         let currentBookId = null;
         let activeTarget = { secId: null, qNum: null };
@@ -3515,6 +3526,8 @@
                     store.lessonGroups = Array.isArray(latestSave.data.lessonGroups) ? latestSave.data.lessonGroups : [];
                     store.homeworkOrder = latestSave.data.homeworkOrder && typeof latestSave.data.homeworkOrder === "object" ? latestSave.data.homeworkOrder : {};
                     store.planPriorities = latestSave.data.planPriorities && typeof latestSave.data.planPriorities === "object" ? latestSave.data.planPriorities : {};
+                    store.dashboardSubjectOrder = Array.isArray(latestSave.data.dashboardSubjectOrder) ? latestSave.data.dashboardSubjectOrder : [];
+                    store.dashboardBookOrder = latestSave.data.dashboardBookOrder && typeof latestSave.data.dashboardBookOrder === "object" && !Array.isArray(latestSave.data.dashboardBookOrder) ? latestSave.data.dashboardBookOrder : {};
 
                     // 古いセーブデータの削除（掃除）
                     for (let i = 1; i < saves.length; i++) {
@@ -3529,6 +3542,8 @@
                     store.lessonGroups = [];
                     store.homeworkOrder = {};
                     store.planPriorities = {};
+                    store.dashboardSubjectOrder = [];
+                    store.dashboardBookOrder = {};
                 }
 
                 if (!Array.isArray(store.homeworks)) store.homeworks = [];
@@ -3536,6 +3551,7 @@
                 if (!store.homeworkOrder || typeof store.homeworkOrder !== "object" || Array.isArray(store.homeworkOrder)) store.homeworkOrder = {};
                 migrateLegacyHomeworkGroups();
                 if (!store.planPriorities || typeof store.planPriorities !== "object") store.planPriorities = {};
+                ensurePreferredCompleteMathOrder();
 
                 // 過去問のデフォルトレコードやカラム補完（常に実行）
                 if (store.pastExams) {
@@ -3771,6 +3787,23 @@
         function ensureDashboardOrderData() {
             if (!Array.isArray(store.dashboardSubjectOrder)) store.dashboardSubjectOrder = [];
             if (!store.dashboardBookOrder || typeof store.dashboardBookOrder !== "object") store.dashboardBookOrder = {};
+        }
+
+        function ensurePreferredCompleteMathOrder() {
+            ensureDashboardOrderData();
+            const subject = "数学";
+            const ia2bcId = "book_highlevel_math1a2bc_complete";
+            const math3cId = "book_highlevel_math3c_complete";
+            const ids = Object.keys(store.books || {}).filter(id => store.books[id]?.subject === subject);
+            if (!ids.includes(ia2bcId) || !ids.includes(math3cId)) return;
+            const saved = Array.isArray(store.dashboardBookOrder[subject]) ? store.dashboardBookOrder[subject] : [];
+            let order = saved.filter(id => ids.includes(id));
+            ids.forEach(id => { if (!order.includes(id)) order.push(id); });
+            if (!saved.includes(ia2bcId) || !saved.includes(math3cId)) {
+                order = order.filter(id => id !== ia2bcId && id !== math3cId);
+                order.push(ia2bcId, math3cId);
+            }
+            store.dashboardBookOrder[subject] = order;
         }
 
         function getDashboardSubjectOrder(existingSubjects) {
@@ -5288,7 +5321,7 @@
                     cardBgColor = book.bgColor || "#ffffff";
                 } else if (item.type === 'adhoc') {
                     meta = subjectMeta[item.subject] || subjectMeta["その他"];
-                    cardBgColor = "#faf5ff";
+                    cardBgColor = "#000000";
                     card.classList.add("adhoc-task-card");
                 } else {
                     const subjNameMap = { "english":"英語", "math":"数学", "physics":"物理", "chemistry":"化学", "japanese":"国語" };
@@ -5402,7 +5435,7 @@
                                 <span class="adhoc-task-badge ${pr.cls}">${pr.label}</span>
                                 ${planDateTag}
                             </div>
-                            ${safeNote ? `<div style="font-size:0.75rem; color:#6d28d9; margin-top:3px; font-weight:normal;">📝 ${safeNote}</div>` : ''}
+                            ${safeNote ? `<div class="adhoc-task-note" style="font-size:0.75rem; color:#ffffff; margin-top:3px; font-weight:normal;">📝 ${safeNote}</div>` : ''}
                             <div class="batsu-meta">
                                 <span>科目: ${escapeHtml(item.subject)}</span>
                                 ${item.minutes ? `<span>予定時間: ${item.minutes}分</span>` : ''}
@@ -6522,6 +6555,7 @@
                         if (!Array.isArray(store.homeworks)) store.homeworks = [];
                         if (!Array.isArray(store.lessonGroups)) store.lessonGroups = [];
                         migrateLegacyHomeworkGroups();
+                        ensurePreferredCompleteMathOrder();
                         
                         // インポートに成功したら、ローカルにある過去のセーブデータをすべて掃除する
                         const allKeys = Object.keys(localStorage);
