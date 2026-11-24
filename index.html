@@ -3967,6 +3967,7 @@
 
                         const percent = activeTotalQ > 0 ? ((answered / activeTotalQ) * 100).toFixed(1) : "0.0";
                         const bookBgColor = book.bgColor || "#ffffff";
+                        const bookTextColor = book.textColor || "#0f172a";
 
                         const card = document.createElement("div");
                         card.className = "book-card" + (dashboardOrderEditMode ? " order-editing" : "");
@@ -3976,7 +3977,7 @@
                         card.innerHTML = `
                             <div class="book-card-main" onclick="${dashboardOrderEditMode ? '' : `openBookDetail('${bId}')`}">
                                 <div class="book-card-header">
-                                    <div class="book-title">${book.title || "名称未設定"}</div>
+                                    <div class="book-title" style="color: ${bookTextColor};">${book.title || "名称未設定"}</div>
                                     <div class="subject-badge" style="background-color: #ffffff; color: ${meta.text}; border: 1px solid ${meta.color}33;">${subj}</div>
                                 </div>
                                 <div class="book-stats" style="background: rgba(255, 255, 255, 0.6);">
@@ -5018,7 +5019,8 @@
                 if (v.type === "book" && v.targetPlans && v.targetPlans[0]) {
                     const book=store.books[v.targetPlans[0].bookId];
                     const bg=(book && book.bgColor) ? book.bgColor : "#ffffff";
-                    chipStyle=` style="background:${escapeHtml(bg)}; border-color:rgba(71,85,105,.35); color:#334155;"`;
+                    const text=(book && book.textColor) ? book.textColor : "#334155";
+                    chipStyle=` style="background:${escapeHtml(bg)}; border-color:rgba(71,85,105,.35); color:${escapeHtml(text)};"`;
                 }
                 const plannedTimeHtml=buildPortalStandardPlanTimeSummary(v.targetPlans || []);
                 if (v.completed) {
@@ -5368,6 +5370,8 @@
                 }
 
                 if (item.type === 'book') {
+                    const planBook = store.books[item.bookId] || {};
+                    const planBookTextColor = planBook.textColor || "#0f172a";
                     const backup = currentBookId;
                     currentBookId = item.bookId;
                     
@@ -5393,7 +5397,7 @@
                     
                     card.innerHTML = `
                         <div class="batsu-info">
-                            <div class="batsu-q-title">
+                            <div class="batsu-q-title" style="color:${escapeHtml(planBookTextColor)};">
                                 <span>【${item.title}】 ${qDisplay}</span>
                                 ${starsDisplay ? `<span style="color:#d97706; font-size:0.8rem; letter-spacing:-1px;">${starsDisplay}</span>` : ''}
                                 ${markStatusTag}
@@ -5401,8 +5405,8 @@
                                 ${difficultyBadge}
                                 ${plannedTimeBadge}
                             </div>
-                            ${noteVal ? `<div style="font-size:0.75rem; color:${meta.text}; margin-top:2px; font-weight:normal;">📝 備考: ${noteVal}</div>` : ''}
-                            <div class="batsu-meta">
+                            ${noteVal ? `<div style="font-size:0.75rem; color:${escapeHtml(planBookTextColor)}; margin-top:2px; font-weight:normal;">📝 備考: ${noteVal}</div>` : ''}
+                            <div class="batsu-meta" style="color:${escapeHtml(planBookTextColor)};">
                                 <span>履歴: ${historyFlow || 'なし'}</span>
                                 <span>最終解答日: ${item.latest.date || '未記録'}</span>
                                 ${item.latest.time ? `<span>${isPortalStandardExercisePlan(item) ? '実績時間' : '時間'}: ${item.latest.time}分</span>` : ''}
