@@ -701,6 +701,9 @@
 
         /* Planned-time displays follow normal layout and wrap on tablet widths. */
         #portalPlanListScreen .portal-standard-time-summary { font-weight:800; overflow-wrap:anywhere; }
+        #portalPlanListScreen .portal-plan-remaining-workload {
+            display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:4px;
+        }
         #portalPlanListScreen .portal-standard-day-time {
             display:flex; flex-wrap:wrap; gap:4px 12px; min-width:0; padding:5px 8px;
             border:1px solid rgba(15,118,110,.20); border-radius:6px; background:rgba(255,255,255,.6);
@@ -766,6 +769,12 @@
         }
         .plan-date-summary-chip.completed .completed-task-label,
         .plan-date-summary-chip.completed .completed-count { opacity:.48; }
+        .plan-date-summary-chip.completed:has(.portal-plan-remaining-workload)::after {
+            position:static; display:inline-block; margin-left:8px; padding:1px 6px;
+            font-size:inherit; letter-spacing:normal;
+        }
+        .plan-date-summary-chip.completed:has(.portal-plan-remaining-workload) .completed-count,
+        .plan-date-summary-chip.completed:has(.portal-plan-remaining-workload) .completed-task-label { opacity:1; }
         .plan-date-group-header { cursor:pointer; }
         .plan-date-group-header.expanded { box-shadow:0 0 0 2px rgba(20,184,166,.16), 0 2px 5px rgba(15,118,110,0.08); }
         .plan-date-group-header.priority-date-selectable { outline:2px dashed #f59e0b; outline-offset:2px; }
@@ -4059,7 +4068,7 @@
             if(currentPlanType==='book') {
                 const book=store.books[currentBookId],sec=book?.sections?.find(s=>String(s.id)===String(id1));
                 const label=book?.data?.[`${id1}_${id2}_customNum`] || `${id1}\u30fb${id2}`;
-                return {...getBookStudyMetadata(currentBookId,id1,id2),label:`${sec?.name || ''} ${label}`.trim()};
+                return {...getBookStudyMetadata(currentBookId,id1,id2),stars:Number(getDifficulty(id1,id2)),label:`${sec?.name || ''} ${label}`.trim()};
             }
             const subj=store.pastExams[currentPESubject],rec=subj?.records?.[`${id1}_${id2}`] || {};
             const col=subj?.columns?.find(c=>String(c.id)===String(id1)),q=subj?.questions?.find(q=>String(q.id)===String(id2));
@@ -4140,11 +4149,18 @@
                 (s?.columns || []).forEach(c=>(s.questions || []).forEach(q=>{if(s.records?.[`${c.id}_${q.id}`]?.plan===currentPlanDate)selectedPlanCells.push({id1:c.id,id2:q.id});}));
             }
         }
-        function isStandardExercisePlanning() {
-            return currentPlanType === 'book' && isPortalStandardExercisePlan({type:'book', bookId:currentBookId});
+        function showsPlanTargetTime() {
+            return currentPlanType === 'book' && supportsPortalPlanTargetTime({type:'book', bookId:currentBookId});
+        }
+        function buildPlanStarBreakdown(items) {
+            const counts = [0, 0, 0, 0];
+            for (const { stars } of items) {
+                if (Number.isInteger(stars) && stars >= 1 && stars <= 3) counts[stars]++;
+            }
+            return [1, 2, 3].map(stars => `<span class="study-rank">★${stars} ${counts[stars]}問</span>`).join(' ');
         }
         function renderPlanWorkloadSummary() {
-            const visible=isPlanMode && isStandardExercisePlanning();
+            const visible=isPlanMode && showsPlanTargetTime();
             document.querySelectorAll('.plan-workload-panel').forEach(panel=>{
                 panel.hidden=!visible || panel.id!=='detailPlanWorkload';
             });
@@ -4153,14 +4169,22 @@
             if(!el)return;
             const cells=isWeeklyPlanMode?(weeklyPlanAssignments[currentPlanDate] || []):selectedPlanCells;
             const s=getSelectedStudyWorkload(cells);
-            const ranks=['A','B','C','D'].map(r=>`<span class="study-rank study-rank-${r}">${r}:${s.ranks[r]}</span>`).join(' ');
-            const unknown=s.ranks.unknown?`<span>難易度未設定:${s.ranks.unknown}</span>`:'';
+            const showRanks = isPortalStandardExercisePlan({type:'book', bookId:currentBookId});
+            let difficultySummary;
+            if (showRanks) {
+                const ranks=['A','B','C','D'].map(r=>`<span class="study-rank study-rank-${r}">${r}:${s.ranks[r]}</span>`).join(' ');
+                const unknown=s.ranks.unknown?`<span>難易度未設定:${s.ranks.unknown}</span>`:'';
+                difficultySummary = ranks + unknown;
+            } else {
+                difficultySummary = buildPlanStarBreakdown(s.items);
+            }
             let period='';
             if(isWeeklyPlanMode){
                 const all=getSelectedStudyWorkload(getCurrentPlanDrafts());
-                period=`<span class="workload-muted">｜期間合計 ${all.count}問・${workloadTimeLabel(all)}</span>`;
+                const periodStars = showRanks ? '' : ` ${buildPlanStarBreakdown(all.items)}`;
+                period=`<span class="workload-muted">｜期間合計 ${all.count}問・${workloadTimeLabel(all)}${periodStars}</span>`;
             }
-            el.innerHTML=`<div class="workload-inline" tabindex="0" aria-label="選択問題の時間と難易度。横にスクロールできます" title="選択した問題の目標時間を合計。未設定・無制限は合計に含みません。解説確認・復習・休憩時間は別です。"><strong>${currentPlanDate?'選択':'解除対象'} ${s.count}問</strong><span>｜</span><strong class="workload-total">予定時間 ${workloadTimeLabel(s)}</strong><span>｜</span>${ranks}${unknown}${period}</div>`;
+            el.innerHTML=`<div class="workload-inline" tabindex="0" aria-label="選択問題の時間と難易度。横にスクロールできます" title="選択した問題の目標時間を合計。未設定・無制限は合計に含みません。解説確認・復習・休憩時間は別です。"><strong>${currentPlanDate?'選択':'解除対象'} ${s.count}問</strong><span>｜</span><strong class="workload-total">予定時間 ${workloadTimeLabel(s)}</strong><span>｜</span>${difficultySummary}${period}</div>`;
         }
 
         function openPlanDateModal(type, defaultDate = "") {
@@ -4253,7 +4277,7 @@
                 const [y,m,day]=d.split('-').map(Number); const dow=days[new Date(y,m-1,day).getDay()];
                 const sum=getSelectedStudyWorkload(weeklyPlanAssignments[d] || []);
                 const timeText=`${sum.minutes}分${sum.missing?' +未設定':''}${sum.unlimited?' +無制限':''}`;
-                return `<button type="button" class="weekly-plan-tab ${d===currentPlanDate?'active':''}" onclick="switchWeeklyPlanDate('${d}')">${m}/${day}(${dow})<span class="count">${sum.count}問</span>${isStandardExercisePlanning()?`<span class="workload-tab-time">${timeText}</span>`:''}</button>`;
+                return `<button type="button" class="weekly-plan-tab ${d===currentPlanDate?'active':''}" onclick="switchWeeklyPlanDate('${d}')">${m}/${day}(${dow})<span class="count">${sum.count}問</span>${showsPlanTargetTime()?`<span class="workload-tab-time">${timeText}</span>`:''}</button>`;
             }).join('') + `<span class="weekly-plan-help">日付を選択 → セルをタップ → オレンジ枠は他の日に選択済み → 最後に「予定登録」</span>`;
         }
 
@@ -4899,7 +4923,6 @@
             renderPortalPlanList();
         }
 
-        // Planned time for the two Standard Exercise books; never use actual history time.
         function isPortalStandardExercisePlan(item) {
             if (!item || item.type !== 'book') return false;
             if (item.bookId === 'book_std_math12ab' || item.bookId === 'book_std_math3c') return true;
@@ -4907,20 +4930,37 @@
             return title.startsWith('新数学スタンダード演習') || title === '数学IIICスタンダード演習';
         }
 
-        function getPortalStandardPlanWorkload(plans) {
+        function isPortalTankiMathPlan(item) {
+            if (!item || item.type !== 'book') return false;
+            if (item.bookId === 'book_tanki_math1a' || item.bookId === 'book_tanki_math2bc') return true;
+            const title = String(store.books[item.bookId]?.title || item.title || '').normalize('NFKC').replace(/\s+/g, '');
+            return title === '短期攻略数学IA' || title === '短期攻略IA' || title === '短期攻略IIBC';
+        }
+
+        function supportsPortalPlanTargetTime(item) {
+            return isPortalStandardExercisePlan(item) || isPortalTankiMathPlan(item);
+        }
+
+        function getPortalPlanWorkload(plans) {
             const seen=new Set();
             const items=(plans || []).filter(item => {
-                if (!isPortalStandardExercisePlan(item)) return false;
+                if (!supportsPortalPlanTargetTime(item)) return false;
                 const key=JSON.stringify([item.bookId,String(item.secId),String(item.qNum),item.planDate]);
                 if (seen.has(key)) return false;
                 seen.add(key);
                 return true;
             });
             if (!items.length) return null;
-            const metadata=item=>getBookStudyMetadata(item.bookId,item.secId,item.qNum);
+            const metadata = items.map(item => ({
+                ...getBookStudyMetadata(item.bookId, item.secId, item.qNum),
+                stars: Number(item.diff)
+            }));
+            const remainingItems = metadata.filter((_, index) => !isPortalPlanCompleted(items[index]));
             return {
-                total:sumStudyWorkload(items.map(metadata)),
-                remaining:sumStudyWorkload(items.filter(item=>!isPortalPlanCompleted(item)).map(metadata))
+                items: metadata,
+                remainingItems,
+                total:sumStudyWorkload(metadata),
+                remaining:sumStudyWorkload(remainingItems)
             };
         }
 
@@ -4947,20 +4987,35 @@
             return `<span class="portal-standard-difficulty-badge study-rank study-rank-${rank || 'unknown'}" data-rank="${rank || 'unknown'}" title="問題に登録された難易度（A〜D）。優先順・★設定とは別です。">難易度：${rank || '未設定'}</span>`;
         }
 
-        function buildPortalStandardPlanTimeSummary(plans) {
-            const summary=getPortalStandardPlanWorkload(plans);
-            if (!summary) return '';
-            const difficultyHtml=buildPortalStandardPlanDifficultySummary(summary);
-            const total=escapeHtml(workloadTimeLabel(summary.total));
-            const remaining=summary.remaining.count < summary.total.count
-                ? ` ／ 残り ${escapeHtml(workloadTimeLabel(summary.remaining))}` : '';
-            const help='表示対象のスタンダード演習の目標時間を合計。完了分も予定時間に残し、残りは未完了分のみ。未設定・無制限は数値合計に含みません。実績時間とは別です。';
-
-            return `<span class="portal-standard-time-summary" title="${help}"> ／ 予定時間 ${total}${remaining}</span>${difficultyHtml}`;
+        function buildPortalRemainingRankBreakdown(ranks) {
+            const badges = ['A', 'B', 'C', 'D'].map(rank =>
+                `<span class="study-rank study-rank-${rank}">${rank}：${ranks[rank]}問</span>`
+            ).join('');
+            const unknown = ranks.unknown
+                ? `<span class="study-rank study-rank-unknown">未設定：${ranks.unknown}問</span>` : '';
+            return badges + unknown;
         }
 
-        function buildPortalStandardPlanTimeBadge(item) {
-            if (!isPortalStandardExercisePlan(item)) return '';
+        function buildPortalPlanTimeSummary(plans) {
+            const summary=getPortalPlanWorkload(plans);
+            if (!summary) return '';
+            const total=escapeHtml(workloadTimeLabel(summary.total));
+            const help='表示対象の問題の目標時間を合計。完了分も予定時間に残し、残りは未完了分のみ。未設定・無制限は数値合計に含みません。実績時間とは別です。';
+            const remainingTime = escapeHtml(workloadTimeLabel(summary.remaining));
+            let plannedBreakdown;
+            let remainingBreakdown;
+            if (plans.some(isPortalTankiMathPlan)) {
+                plannedBreakdown = `<span class="portal-plan-star-breakdown" title="予定問題の★別の内訳（完了分を含む）"> ／ ${buildPlanStarBreakdown(summary.items)}</span>`;
+                remainingBreakdown = buildPlanStarBreakdown(summary.remainingItems);
+            } else {
+                plannedBreakdown = buildPortalStandardPlanDifficultySummary(summary);
+                remainingBreakdown = buildPortalRemainingRankBreakdown(summary.remaining.ranks);
+            }
+            return `<span class="portal-standard-time-summary" title="${help}"> ／ 予定時間 ${total}</span>${plannedBreakdown}<span class="portal-plan-remaining-workload"><span>未完了の予定時間 ${remainingTime}</span>${remainingBreakdown}</span>`;
+        }
+
+        function buildPortalPlanTimeBadge(item) {
+            if (!supportsPortalPlanTargetTime(item)) return '';
             const time=getBookStudyMetadata(item.bookId,item.secId,item.qNum).time;
             return `<span class="portal-standard-time-badge${time.kind==='known'?'':' time-unset'}" title="問題に設定された目標時間を予定時間として表示">予定時間：${escapeHtml(time.label)}</span>`;
         }
@@ -5022,7 +5077,7 @@
                     const text=(book && book.textColor) ? book.textColor : "#334155";
                     chipStyle=` style="background:${escapeHtml(bg)}; border-color:rgba(71,85,105,.35); color:${escapeHtml(text)};"`;
                 }
-                const plannedTimeHtml=buildPortalStandardPlanTimeSummary(v.targetPlans || []);
+                const plannedTimeHtml=buildPortalPlanTimeSummary(v.targetPlans || []);
                 if (v.completed) {
                     const countText = v.type === "adhoc" ? "実績 完了" : `予定${v.totalCount}問 ／ 実績${v.actualCount}問`;
                     return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''} completed"${chipStyle} disabled aria-disabled="true"><span class="completed-task-label">${rankHtml}${escapeHtml(v.label)} </span><span class="completed-count">${countText}${plannedTimeHtml}</span></button>`;
@@ -5392,7 +5447,7 @@
 
                     const noteVal = getNote(item.secId, item.qNum);
                     const starsDisplay = item.diff > 0 ? "★".repeat(item.diff) : "";
-                    const plannedTimeBadge = buildPortalStandardPlanTimeBadge(item);
+                    const plannedTimeBadge = buildPortalPlanTimeBadge(item);
                     const difficultyBadge = buildPortalStandardPlanDifficultyBadge(item);
                     
                     card.innerHTML = `
@@ -5409,7 +5464,7 @@
                             <div class="batsu-meta" style="color:${escapeHtml(planBookTextColor)};">
                                 <span>履歴: ${historyFlow || 'なし'}</span>
                                 <span>最終解答日: ${item.latest.date || '未記録'}</span>
-                                ${item.latest.time ? `<span>${isPortalStandardExercisePlan(item) ? '実績時間' : '時間'}: ${item.latest.time}分</span>` : ''}
+                                ${item.latest.time ? `<span>${supportsPortalPlanTargetTime(item) ? '実績時間' : '時間'}: ${item.latest.time}分</span>` : ''}
                             </div>
                         </div>
                         <button class="btn btn-outline" style="border-color: ${isPastOrToday ? '#f59e0b' : meta.color}; color: var(--text-color); background: rgba(255,255,255,0.7);">記録</button>
