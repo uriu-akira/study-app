@@ -1337,6 +1337,9 @@
 .workload-items > div > span:last-child { white-space:nowrap; }
 .weekly-plan-tab .workload-tab-time { font-size:.65rem; font-weight:bold; white-space:nowrap; }
 .study-settings-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:10px; }
+#diffModal.common-test-settings .study-settings-grid { grid-template-columns:minmax(0,1fr); }
+#diffModal.common-test-settings #bookDifficultyRankGroup,
+#diffModal.common-test-settings #bookDifficultyRankHelp { display:none; }
 #diffModal .modal-content { max-height:90vh; overflow-y:auto; }
 @media (max-width:700px) { .study-settings-grid { grid-template-columns:1fr; } .workload-total { font-size:.8rem; } }
 /* Keep rank/time badges readable rather than squeezing 18 columns into a portrait viewport. */
@@ -2005,18 +2008,18 @@
                 <input type="text" class="modal-input" id="modalQNumInput" placeholder="例: 101, 問3 など (空欄でデフォルト)">
             </div>
             <div class="study-settings-grid">
-                <div class="form-group">
+                <div class="form-group" id="bookDifficultyRankGroup">
                     <label class="form-label" for="bookDifficultyRankInput">難易度ランク</label>
                     <select class="modal-input" id="bookDifficultyRankInput">
                         <option value="">未設定</option><option>A</option><option>B</option><option>C</option><option>D</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="bookTargetTimeInput">目標時間（分）</label>
+                    <label class="form-label" id="bookTargetTimeLabel" for="bookTargetTimeInput">目標時間（分）</label>
                     <input class="modal-input" id="bookTargetTimeInput" type="text" placeholder="例：25 または 無制限">
                 </div>
             </div>
-            <div class="form-help">A〜Dと目標時間は、下の★設定・実績時間とは別です。スタンダード演習の * は10分、小さな○は5分に換算しています。</div>
+            <div class="form-help" id="bookDifficultyRankHelp">A〜Dと目標時間は、下の★設定・実績時間とは別です。スタンダード演習の * は10分、小さな○は5分に換算しています。</div>
             <div class="form-group">
                 <label class="form-label">重要度（従来の★設定）</label>
                 <div class="diff-options">
@@ -3105,15 +3108,15 @@
         });
 
         const commonTestBookDefinitions = [
-            ["japanese", "国語"],
-            ["geography", "地理総合・地理探究"],
-            ["math1a", "数学Ⅰ・A"],
-            ["math2bc", "数学Ⅱ・B・C"],
-            ["physics", "物理"],
-            ["chemistry", "化学"],
-            ["english_reading", "英語（リーディング）"],
-            ["english_listening", "英語（リスニング）"],
-            ["information1", "情報Ⅰ"]
+            ["japanese", "国語", 90],
+            ["geography", "地理総合・地理探究", 60],
+            ["math1a", "数学Ⅰ・A", 70],
+            ["math2bc", "数学Ⅱ・B・C", 70],
+            ["physics", "物理", 60],
+            ["chemistry", "化学", 60],
+            ["english_reading", "英語（リーディング）", 80],
+            ["english_listening", "英語（リスニング）", 60], // 機器の確認を含む試験枠。解答は30分。
+            ["information1", "情報Ⅰ", 60]
         ];
         const commonTestBookIds = commonTestBookDefinitions.map(([id]) => `book_common_test_${id}`);
         const legacyCommonTestBookIds = [2026, 2025, 2024, 2023, 2022, 2021].map(year => `book_common_test_${year}`);
@@ -3139,6 +3142,39 @@
                 data
             };
         });
+
+        function applyCommonTestTargetTimes(books) {
+            const practiceIds = ["book_common_test_practice_sundai", "book_common_test_practice_zkai"];
+            for (const [subjectId, subjectName, currentMinutes] of commonTestBookDefinitions) {
+                const pastBookId = `book_common_test_${subjectId}`;
+                for (const bookId of [pastBookId, ...practiceIds]) {
+                    const book = books[bookId];
+                    if (!Array.isArray(book?.sections)) continue;
+                    const isPastPaper = bookId === pastBookId;
+                    const data = book.data ||= {};
+                    for (const section of book.sections) {
+                        if (!section || (isPastPaper ? !["本試", "追試"].includes(section.name) : section.name !== subjectName)) continue;
+                        for (let row = 1; row <= section.count; row++) {
+                            const key = `${section.id}_${row}`;
+                            const timeKey = `${key}_targetTime`;
+                            if (Object.hasOwn(data, timeKey)) continue;
+
+                            let minutes = currentMinutes;
+                            if (isPastPaper) {
+                                const yearMatch = String(data[`${key}_customNum`] || '').match(/^(\d{4})年(?:度)?$/);
+                                if (!yearMatch) continue;
+                                if (Number(yearMatch[1]) < 2025) {
+                                    if (subjectId === "information1") continue;
+                                    if (subjectId === "japanese") minutes = 80;
+                                    if (subjectId === "math2bc") minutes = 60;
+                                }
+                            }
+                            data[timeKey] = minutes;
+                        }
+                    }
+                }
+            }
+        }
 
         const colsMath = [];
         for(let y = 2026; y >= 1980; y--) { colsMath.push({ id: `y${y}`, name: `${y}年度`, type: 'year' }); }
@@ -3550,6 +3586,7 @@
                 }
 
                 if (!Array.isArray(store.homeworks)) store.homeworks = [];
+                applyCommonTestTargetTimes(store.books);
                 if (!Array.isArray(store.lessonGroups)) store.lessonGroups = [];
                 if (!store.homeworkOrder || typeof store.homeworkOrder !== "object" || Array.isArray(store.homeworkOrder)) store.homeworkOrder = {};
                 migrateLegacyHomeworkGroups();
@@ -4055,6 +4092,10 @@
         }
         function buildBookStudyBadge(bookId,secId,qNum) {
             const meta=getBookStudyMetadata(bookId,secId,qNum);
+            if (isCommonTestBook(bookId)) {
+                if (meta.time.kind === 'missing') return '';
+                return `<div class="book-study-meta"><span class="study-target-time">試験時間 ${escapeHtml(meta.time.label)}</span></div>`;
+            }
             if(!meta.rank && meta.time.kind==='missing') return '';
             return `<div class="book-study-meta"><span class="study-rank study-rank-${meta.rank || 'unknown'}" title="\u96e3\u6613\u5ea6\u30e9\u30f3\u30af">${meta.rank || '\u672a\u8a2d\u5b9a'}</span><span class="study-target-time" title="\u89e3\u7b54\u306e\u76ee\u6a19\u6642\u9593"><span class="study-target-prefix">\u76ee\u6a19 </span>${meta.time.label}</span></div>`;
         }
@@ -4163,22 +4204,27 @@
             if(!el)return;
             const cells=isWeeklyPlanMode?(weeklyPlanAssignments[currentPlanDate] || []):selectedPlanCells;
             const s=getSelectedStudyWorkload(cells);
-            const showRanks = isPortalStandardExercisePlan({type:'book', bookId:currentBookId});
-            let difficultySummary;
+            const item = {type:'book', bookId:currentBookId};
+            const showRanks = isPortalStandardExercisePlan(item);
+            const showStars = isPortalTankiMathPlan(item);
+            const countUnit = isCommonTestBook(currentBookId) ? '回' : '問';
+            let difficultySummary = '';
             if (showRanks) {
                 const ranks=['A','B','C','D'].map(r=>`<span class="study-rank study-rank-${r}">${r}:${s.ranks[r]}</span>`).join(' ');
                 const unknown=s.ranks.unknown?`<span>難易度未設定:${s.ranks.unknown}</span>`:'';
                 difficultySummary = ranks + unknown;
-            } else {
+            } else if (showStars) {
                 difficultySummary = buildPlanStarBreakdown(s.items);
             }
             let period='';
             if(isWeeklyPlanMode){
                 const all=getSelectedStudyWorkload(getCurrentPlanDrafts());
-                const periodStars = showRanks ? '' : ` ${buildPlanStarBreakdown(all.items)}`;
-                period=`<span class="workload-muted">｜期間合計 ${all.count}問・${workloadTimeLabel(all)}${periodStars}</span>`;
+                const periodStars = showStars ? ` ${buildPlanStarBreakdown(all.items)}` : '';
+                period=`<span class="workload-muted">｜期間合計 ${all.count}${countUnit}・${workloadTimeLabel(all)}${periodStars}</span>`;
             }
-            el.innerHTML=`<div class="workload-inline" tabindex="0" aria-label="選択問題の時間と難易度。横にスクロールできます" title="選択した問題の目標時間を合計。未設定・無制限は合計に含みません。解説確認・復習・休憩時間は別です。"><strong>${currentPlanDate?'選択':'解除対象'} ${s.count}問</strong><span>｜</span><strong class="workload-total">予定時間 ${workloadTimeLabel(s)}</strong><span>｜</span>${difficultySummary}${period}</div>`;
+            const summaryLabel = showRanks || showStars ? '選択問題の時間と難易度' : '選択した試験の合計時間';
+            if (difficultySummary) difficultySummary = `<span>｜</span>${difficultySummary}`;
+            el.innerHTML=`<div class="workload-inline" tabindex="0" aria-label="${summaryLabel}。横にスクロールできます" title="選択した項目の目標時間を合計。未設定・無制限は合計に含みません。解説確認・復習・休憩時間は別です。"><strong>${currentPlanDate?'選択':'解除対象'} ${s.count}${countUnit}</strong><span>｜</span><strong class="workload-total">予定時間 ${workloadTimeLabel(s)}</strong>${difficultySummary}${period}</div>`;
         }
 
         function openPlanDateModal(type, defaultDate = "") {
@@ -4266,12 +4312,13 @@
             document.querySelectorAll('.weekly-plan-tabs').forEach(x => { x.classList.remove('active'); x.innerHTML=''; });
             if (!box || !isPlanMode || !isWeeklyPlanMode) return;
             const days=['日','月','火','水','木','金','土'];
+            const countUnit = currentPlanType === 'book' && isCommonTestBook(currentBookId) ? '回' : '問';
             box.classList.add('active');
             box.innerHTML = weeklyPlanDates.map(d => {
                 const [y,m,day]=d.split('-').map(Number); const dow=days[new Date(y,m-1,day).getDay()];
                 const sum=getSelectedStudyWorkload(weeklyPlanAssignments[d] || []);
                 const timeText=`${sum.minutes}分${sum.missing?' +未設定':''}${sum.unlimited?' +無制限':''}`;
-                return `<button type="button" class="weekly-plan-tab ${d===currentPlanDate?'active':''}" onclick="switchWeeklyPlanDate('${d}')">${m}/${day}(${dow})<span class="count">${sum.count}問</span>${showsPlanTargetTime()?`<span class="workload-tab-time">${timeText}</span>`:''}</button>`;
+                return `<button type="button" class="weekly-plan-tab ${d===currentPlanDate?'active':''}" onclick="switchWeeklyPlanDate('${d}')">${m}/${day}(${dow})<span class="count">${sum.count}${countUnit}</span>${showsPlanTargetTime()?`<span class="workload-tab-time">${timeText}</span>`:''}</button>`;
             }).join('') + `<span class="weekly-plan-help">日付を選択 → セルをタップ → オレンジ枠は他の日に選択済み → 最後に「予定登録」</span>`;
         }
 
@@ -4932,7 +4979,8 @@
         }
 
         function supportsPortalPlanTargetTime(item) {
-            return isPortalStandardExercisePlan(item) || isPortalTankiMathPlan(item);
+            return isPortalStandardExercisePlan(item) || isPortalTankiMathPlan(item)
+                || (item?.type === 'book' && isCommonTestBook(item.bookId));
         }
 
         function getPortalPlanWorkload(plans) {
@@ -4996,12 +5044,12 @@
             const total=escapeHtml(workloadTimeLabel(summary.total));
             const help='表示対象の問題の目標時間を合計。完了分も予定時間に残し、残りは未完了分のみ。未設定・無制限は数値合計に含みません。実績時間とは別です。';
             const remainingTime = escapeHtml(workloadTimeLabel(summary.remaining));
-            let plannedBreakdown;
-            let remainingBreakdown;
+            let plannedBreakdown = '';
+            let remainingBreakdown = '';
             if (plans.some(isPortalTankiMathPlan)) {
                 plannedBreakdown = `<span class="portal-plan-star-breakdown" title="予定問題の★別の内訳（完了分を含む）"> ／ ${buildPlanStarBreakdown(summary.items)}</span>`;
                 remainingBreakdown = buildPlanStarBreakdown(summary.remainingItems);
-            } else {
+            } else if (plans.some(isPortalStandardExercisePlan)) {
                 plannedBreakdown = buildPortalStandardPlanDifficultySummary(summary);
                 remainingBreakdown = buildPortalRemainingRankBreakdown(summary.remaining.ranks);
             }
@@ -5011,6 +5059,10 @@
         function buildPortalPlanTimeBadge(item) {
             if (!supportsPortalPlanTargetTime(item)) return '';
             const time=getBookStudyMetadata(item.bookId,item.secId,item.qNum).time;
+            if (isCommonTestBook(item.bookId)) {
+                if (time.kind === 'missing') return '';
+                return `<span class="portal-standard-time-badge">試験時間 ${escapeHtml(time.label)}</span>`;
+            }
             return `<span class="portal-standard-time-badge${time.kind==='known'?'':' time-unset'}" title="問題に設定された目標時間を予定時間として表示">予定時間：${escapeHtml(time.label)}</span>`;
         }
 
@@ -5072,8 +5124,9 @@
                     chipStyle=` style="background:${escapeHtml(bg)}; border-color:rgba(71,85,105,.35); color:${escapeHtml(text)};"`;
                 }
                 const plannedTimeHtml=buildPortalPlanTimeSummary(v.targetPlans || []);
+                const countUnit = v.type === 'book' && isCommonTestBook(v.targetPlans[0]?.bookId) ? '回' : '問';
                 if (v.completed) {
-                    const countText = v.type === "adhoc" ? "実績 完了" : `予定${v.totalCount}問 ／ 実績${v.actualCount}問`;
+                    const countText = v.type === "adhoc" ? "実績 完了" : `予定${v.totalCount}${countUnit} ／ 実績${v.actualCount}${countUnit}`;
                     return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''} completed"${chipStyle} disabled aria-disabled="true"><span class="completed-task-label">${rankHtml}${escapeHtml(v.label)} </span><span class="completed-count">${countText}${plannedTimeHtml}</span></button>`;
                 }
                 const active=selected===v.key ? " active" : "";
@@ -5081,7 +5134,7 @@
                 const handler=portalPriorityEditMode
                     ? (isPriorityDate ? `assignPortalTaskPriority('${escapeHtml(planDate)}','${escapeHtml(v.key)}',event)` : `event.stopPropagation()`)
                     : `togglePortalPlanDateGroup('${escapeHtml(planDate)}','${escapeHtml(v.key)}',event)`;
-                const countText = v.type === "adhoc" ? "実績 未完了" : `予定${v.totalCount}問 ／ 実績${v.actualCount}問`;
+                const countText = v.type === "adhoc" ? "実績 未完了" : `予定${v.totalCount}${countUnit} ／ 実績${v.actualCount}${countUnit}`;
                 return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''}${active}${modeClass}"${chipStyle} onclick="${handler}">${rankHtml}${escapeHtml(v.label)} ／ ${countText}${plannedTimeHtml}</button>`;
             }).join("");
         }
@@ -6360,8 +6413,14 @@
             setTempDiff(tempDiff);
             document.getElementById("modalNoteInput").value = currentNote;
             document.getElementById("bookDifficultyRankInput").value = normalizeStudyRank(book.data?.[`${secId}_${qNum}_difficultyRank`]);
-            document.getElementById("bookTargetTimeInput").value = book.data?.[`${secId}_${qNum}_targetTime`] ?? '';
-            document.getElementById("diffModal").classList.add("active");
+            const commonTest = isCommonTestBook();
+            document.getElementById("bookTargetTimeLabel").textContent = commonTest ? '試験時間（分）' : '目標時間（分）';
+            const timeInput = document.getElementById("bookTargetTimeInput");
+            timeInput.value = book.data?.[`${secId}_${qNum}_targetTime`] ?? '';
+            timeInput.placeholder = commonTest ? '例：60' : '例：25 または 無制限';
+            const modal = document.getElementById("diffModal");
+            modal.classList.toggle("common-test-settings", commonTest);
+            modal.classList.add("active");
             
             // --- 【修正】カーソルをテキストボックスに合わせる ---
             setTimeout(() => {
@@ -6384,16 +6443,20 @@
             if (!secId || !qNum) return;
             const book = store.books[currentBookId];
             if (book) {
-                const rankVal=normalizeStudyRank(document.getElementById("bookDifficultyRankInput").value);
+                const commonTest = isCommonTestBook();
                 const timeVal=document.getElementById("bookTargetTimeInput").value.trim();
                 const target=parseStudyTargetTime(timeVal);
                 if(timeVal && target.kind==='missing') {
-                    alert("目標時間は正の分数（例：25）、無制限、または空欄で入力してください。");
+                    alert(commonTest ? "試験時間は正の分数（例：60）、無制限、または空欄で入力してください。" : "目標時間は正の分数（例：25）、無制限、または空欄で入力してください。");
                     document.getElementById("bookTargetTimeInput").focus(); return;
                 }
                 if(!book.data) book.data={};
-                if(rankVal) book.data[`${secId}_${qNum}_difficultyRank`]=rankVal;
-                else delete book.data[`${secId}_${qNum}_difficultyRank`];
+                if (!commonTest) {
+                    const rankVal = normalizeStudyRank(document.getElementById("bookDifficultyRankInput").value);
+                    const rankKey = `${secId}_${qNum}_difficultyRank`;
+                    if (rankVal) book.data[rankKey] = rankVal;
+                    else delete book.data[rankKey];
+                }
                 if(timeVal) book.data[`${secId}_${qNum}_targetTime`]=target.kind==='known'?target.minutes:'無制限';
                 else delete book.data[`${secId}_${qNum}_targetTime`];
                 const customNumVal = document.getElementById("modalQNumInput").value.trim();
@@ -6604,6 +6667,7 @@
                     const importedStore = JSON.parse(e.target.result);
                     if (importedStore && importedStore.books) {
                         store = importedStore;
+                        applyCommonTestTargetTimes(store.books);
                         if (!Array.isArray(store.adHocTasks)) store.adHocTasks = [];
                         if (!Array.isArray(store.homeworks)) store.homeworks = [];
                         if (!Array.isArray(store.lessonGroups)) store.lessonGroups = [];
