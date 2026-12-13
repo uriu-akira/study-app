@@ -2059,6 +2059,7 @@
                     <option value="国語">国語</option>
                     <option value="社会">社会</option>
                     <option value="生物">生物</option>
+                    <option value="共通テスト">共通テスト</option>
                     <option value="その他">その他</option>
                 </select>
             </div>
@@ -3144,7 +3145,7 @@
         });
 
         function applyCommonTestTargetTimes(books) {
-            const practiceIds = ["book_common_test_practice_sundai", "book_common_test_practice_zkai"];
+            const practiceIds = ["book_common_test_practice_sundai", "book_common_test_practice_zkai", "book_common_test_practice_zkai_2026"];
             for (const [subjectId, subjectName, currentMinutes] of commonTestBookDefinitions) {
                 const pastBookId = `book_common_test_${subjectId}`;
                 for (const bookId of [pastBookId, ...practiceIds]) {
@@ -3172,6 +3173,47 @@
                             data[timeKey] = minutes;
                         }
                     }
+                }
+            }
+        }
+
+        function updateZkaiPracticeEditions(books) {
+            const book2027 = books.book_common_test_practice_zkai;
+            if (book2027?.title !== "Z会共通テスト実績模試" || !Array.isArray(book2027.sections)) return;
+
+            const counts = [6, 4, 6, 6, 5, 5, 5, 6, 4];
+            const sectionNamesMatch = commonTestBookDefinitions.every(([, name], index) =>
+                book2027.sections.some(section => section?.id === index + 1 && section.name === name)
+            );
+            if (book2027.sections.length !== counts.length || !sectionNamesMatch) return;
+
+            book2027.title = "2027年用 Z会共通テスト実践模試";
+            book2027.subject = "共通テスト";
+            for (const section of book2027.sections) section.count = counts[section.id - 1];
+            ensureCommonTestPracticeRoundLabels(book2027);
+
+            const id = "book_common_test_practice_zkai_2026";
+            if (!books[id]) {
+                books[id] = {
+                    id,
+                    title: "2026年用 Z会共通テスト実践模試",
+                    subject: "共通テスト",
+                    bgColor: book2027.bgColor || "#fef3c7",
+                    sections: [
+                        { id: 1, label: "", name: "数学Ⅰ・A", count: 5 },
+                        { id: 2, label: "", name: "数学Ⅱ・B・C", count: 5 }
+                    ],
+                    data: {}
+                };
+                ensureCommonTestPracticeRoundLabels(books[id]);
+            }
+        }
+
+        function ensureCommonTestPracticeRoundLabels(book) {
+            const data = book.data ||= {};
+            for (const section of book.sections) {
+                for (let row = 1; row <= section.count; row++) {
+                    data[`${section.id}_${row}_customNum`] ??= `第${row}回`;
                 }
             }
         }
@@ -3586,6 +3628,7 @@
                 }
 
                 if (!Array.isArray(store.homeworks)) store.homeworks = [];
+                updateZkaiPracticeEditions(store.books);
                 applyCommonTestTargetTimes(store.books);
                 if (!Array.isArray(store.lessonGroups)) store.lessonGroups = [];
                 if (!store.homeworkOrder || typeof store.homeworkOrder !== "object" || Array.isArray(store.homeworkOrder)) store.homeworkOrder = {};
@@ -6543,7 +6586,11 @@
                 if(book.sections) {
                     const backupBookId = currentBookId;
                     currentBookId = bookId;
-                    const textLines = book.sections.map(s => `${getSectionLabel(book.title, s.id)}, ${s.name}, ${s.count}`);
+                    const textLines = book.sections.map(section => {
+                        const label = getSectionLabel(book.title, section.id);
+                        if (book.subject === "共通テスト" && !label) return `${section.name}, ${section.count}`;
+                        return `${label}, ${section.name}, ${section.count}`;
+                    });
                     currentBookId = backupBookId;
                     document.getElementById("bookSectionsText").value = textLines.join("\n");
                 }
@@ -6568,16 +6615,24 @@
             const text = document.getElementById("bookSectionsText").value.trim();
 
             if (!title) return alert("タイトルを入力してください。");
+            if (!subject) return alert("科目を選択してください。");
             if (!text) return alert("単元・問題数を入力してください。");
 
             const lines = text.split("\n");
             const newSections = [];
             let secCounter = 1;
 
-            for (let line of lines) {
-                line = line.trim();
+            for (const [index, rawLine] of lines.entries()) {
+                const line = rawLine.trim();
                 if (!line) continue;
                 const parts = line.replace(/[，、\t]/g, ",").split(",").map(p => p.trim());
+                if (subject === "共通テスト") {
+                    const name = parts.at(-2);
+                    const count = Number(parts.at(-1));
+                    if (![2, 3].includes(parts.length) || !name || !Number.isSafeInteger(count) || count < 1) {
+                        return alert(`${index + 1}行目は「科目名, 回数」の形式で入力してください。例：情報Ⅰ, 4`);
+                    }
+                }
                 if (parts.length >= 3) {
                     const label = parts[0];
                     const name = parts[1];
@@ -6589,7 +6644,9 @@
                     const name = parts[0];
                     const count = parseInt(parts[1], 10);
                     if (name && !isNaN(count) && count > 0) {
-                        newSections.push({ id: secCounter++, name: name, count: count });
+                        const section = { id: secCounter++, name: name, count: count };
+                        if (subject === "共通テスト") section.label = "";
+                        newSections.push(section);
                     }
                 }
             }
@@ -6603,6 +6660,10 @@
             } else {
                 const newId = "book_" + Date.now();
                 store.books[newId] = { id: newId, title: title, subject: subject, bgColor: bgColor, sections: newSections, data: {} };
+            }
+            if (bookId.startsWith("book_common_test_practice_") && store.books[bookId]) {
+                ensureCommonTestPracticeRoundLabels(store.books[bookId]);
+                applyCommonTestTargetTimes(store.books);
             }
             saveStore();
             closeBookModal();
@@ -6667,6 +6728,7 @@
                     const importedStore = JSON.parse(e.target.result);
                     if (importedStore && importedStore.books) {
                         store = importedStore;
+                        updateZkaiPracticeEditions(store.books);
                         applyCommonTestTargetTimes(store.books);
                         if (!Array.isArray(store.adHocTasks)) store.adHocTasks = [];
                         if (!Array.isArray(store.homeworks)) store.homeworks = [];
