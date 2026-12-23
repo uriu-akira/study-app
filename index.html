@@ -1980,7 +1980,7 @@
             </div>
             <div class="form-group" id="modalScoreGroup" style="display:none;">
                 <label class="form-label" for="modalScoreInput">得点</label>
-                <input type="number" class="modal-input" id="modalScoreInput" min="0" max="100" step="1" inputmode="numeric" placeholder="0～100点">
+                <input type="number" class="modal-input" id="modalScoreInput" step="any" placeholder="例：150">
                 <span class="form-help">試行ごとに得点を保存できます。新しい回を追加すると過去の得点も履歴に残ります。</span>
             </div>
             <div class="form-group">
@@ -6525,14 +6525,12 @@
             const history = getHistoryArray(secId, qNum);
             const selectedIdx = parseInt(document.getElementById("modalAttempt").value, 10);
             const commonTest = isCommonTestBook();
-            const scoreValue = commonTest ? document.getElementById("modalScoreInput").value.trim() : "";
-            if (commonTest && scoreValue !== "") {
-                const scoreNumber = Number(scoreValue);
-                if (!Number.isFinite(scoreNumber) || scoreNumber < 0 || scoreNumber > 100) {
-                    alert("得点は0～100点で入力してください。");
-                    document.getElementById("modalScoreInput").focus();
-                    return;
-                }
+            const scoreInput = document.getElementById("modalScoreInput");
+            const scoreValue = commonTest ? scoreInput.value.trim() : "";
+            if (commonTest && (scoreInput.validity.badInput || (scoreValue !== "" && !Number.isFinite(Number(scoreValue))))) {
+                alert("得点は数値で入力してください。");
+                scoreInput.focus();
+                return;
             }
 
             const newEntry = {
