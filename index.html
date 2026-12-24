@@ -743,6 +743,18 @@
         }
         #portalPlanListScreen .batsu-info { min-width:0; }
         #portalPlanListScreen .batsu-meta { flex-wrap:wrap; }
+        .common-test-attempt-badge { display:inline-block; padding:2px 6px; border-radius:4px; border:1px solid transparent; font-size:.68rem; font-weight:800; line-height:1.3; vertical-align:middle; white-space:nowrap; }
+        .common-test-attempt-badge + .common-test-attempt-badge { margin-left:4px; }
+        .common-test-cell-results { display:grid; gap:3px; width:100%; }
+        .common-test-cell-result { display:flex; flex-wrap:wrap; align-items:center; gap:3px 5px; color:#0f172a; font-size:.7rem; line-height:1.3; background:rgba(255,255,255,.9); padding:2px 3px; border-radius:4px; }
+        .common-test-record-section + .common-test-record-section { margin-top:7px; padding-top:7px; border-top:1px solid var(--border-color); }
+        .common-test-record-heading { display:flex; align-items:center; gap:6px; margin-bottom:3px; font-size:.72rem; color:#475569; }
+        .history-item.readonly { cursor:default; }
+        .history-item.readonly:hover { background-color:transparent; }
+        .common-test-attempt-badge.is-new { background:#eff6ff; border-color:#93c5fd; color:#1e40af; }
+        .common-test-attempt-badge.is-review { background:#fff7ed; border-color:#fdba74; color:#9a3412; }
+        .plan-date-summary-chip.common-test-plan.completed .common-test-plan-done { color:#166534; font-weight:900; }
+        .plan-date-summary-chip.common-test-plan.completed::after { content:none; }
         .plan-date-summary-chip:hover { filter:brightness(.97); transform:translateY(-1px); }
         .plan-date-summary-chip.priority-selecting { outline:2px dashed #f59e0b; outline-offset:2px; cursor:pointer; }
         .plan-date-summary-chip .task-priority-rank { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 5px; margin-right:5px; border-radius:999px; background:#f59e0b; color:#fff; font-size:.66rem; font-weight:900; vertical-align:middle; }
@@ -1468,6 +1480,8 @@
                 <button class="portal-plan-tab" data-subject="化学" onclick="setPortalPlanSubject('化学')">化学</button>
                 <button class="portal-plan-tab" data-subject="生物" onclick="setPortalPlanSubject('生物')">生物</button>
                 <button class="portal-plan-tab" data-subject="社会" onclick="setPortalPlanSubject('社会')">社会</button>
+                <button class="portal-plan-tab" data-subject="共通テスト" onclick="setPortalPlanSubject('共通テスト')">共通テスト</button>
+                <button class="portal-plan-tab" data-subject="共通テスト復習" onclick="setPortalPlanSubject('共通テスト復習')">共通テスト復習</button>
                 <button class="portal-plan-tab" data-subject="その他" onclick="setPortalPlanSubject('その他')">その他</button>
             </div>
             <div class="portal-plan-view-switch" id="portalPlanViewSwitch">
@@ -2060,6 +2074,7 @@
                     <option value="社会">社会</option>
                     <option value="生物">生物</option>
                     <option value="共通テスト">共通テスト</option>
+                    <option value="共通テスト復習">共通テスト復習</option>
                     <option value="その他">その他</option>
                 </select>
             </div>
@@ -3177,6 +3192,28 @@
             }
         }
 
+        function initializeCommonTestReviews(state) {
+            if (state.commonTestReviewInitialized) return;
+            for (const [sourceBookId, source] of Object.entries(state.books)) {
+                if (source.subject !== "共通テスト" || !Array.isArray(source.sections)) continue;
+                const id = getCommonTestReviewId(sourceBookId);
+                if (Object.hasOwn(state.books, id)) continue;
+                const data = Object.fromEntries(Object.entries(source.data || {}).filter(([key]) =>
+                    /^(?:sec_disabled_\d+|\d+_\d+_(?:customNum|targetTime|diff|difficultyRank|note))$/.test(key)
+                ));
+                state.books[id] = {
+                    id, sourceBookId, title: source.title + "（復習）", subject: "共通テスト復習",
+                    bgColor: source.bgColor, textColor: source.textColor,
+                    sections: source.sections.map(section => ({ ...section })), data
+                };
+            }
+            state.commonTestReviewInitialized = true;
+        }
+
+        function getCommonTestReviewId(sourceBookId) {
+            return "book_common_test_review_" + sourceBookId;
+        }
+
         function updateZkaiPracticeEditions(books) {
             const book2027 = books.book_common_test_practice_zkai;
             if (book2027?.title !== "Z会共通テスト実績模試" || !Array.isArray(book2027.sections)) return;
@@ -3392,6 +3429,7 @@
             "国語": { icon: "📖", color: "#f59e0b", bg: "#fef3c7", text: "#d97706" },
             "社会": { icon: "🌍", color: "#a855f7", bg: "#ede9fe", text: "#7e22ce" },
             "共通テスト": { icon: "📝", color: "#0f766e", bg: "#ccfbf1", text: "#0f766e" },
+            "共通テスト復習": { icon: "🔄", color: "#b45309", bg: "#fff7ed", text: "#9a3412" },
             "その他": { icon: "📁", color: "#64748b", bg: "#f1f5f9", text: "#475569" }
         };
 
@@ -3436,6 +3474,7 @@
                 if (saves.length > 0) {
                     // 最新のセーブデータのみ読み込み
                     const latestSave = saves[0];
+                    store.commonTestReviewInitialized = latestSave.data.commonTestReviewInitialized === true;
                     let loadedBooks = {};
                     
                     if (latestSave.data.books) {
@@ -3630,6 +3669,7 @@
                 if (!Array.isArray(store.homeworks)) store.homeworks = [];
                 updateZkaiPracticeEditions(store.books);
                 applyCommonTestTargetTimes(store.books);
+                initializeCommonTestReviews(store);
                 if (!Array.isArray(store.lessonGroups)) store.lessonGroups = [];
                 if (!store.homeworkOrder || typeof store.homeworkOrder !== "object" || Array.isArray(store.homeworkOrder)) store.homeworkOrder = {};
                 migrateLegacyHomeworkGroups();
@@ -3891,7 +3931,7 @@
 
         function getDashboardSubjectOrder(existingSubjects) {
             ensureDashboardOrderData();
-            const baseDefault = ["英語", "数学", "国語", "物理", "化学", "生物", "社会", "共通テスト", "その他"];
+            const baseDefault = ["英語", "数学", "国語", "物理", "化学", "生物", "社会", "共通テスト", "共通テスト復習", "その他"];
             const result = [];
             store.dashboardSubjectOrder.forEach(s => {
                 if (existingSubjects.includes(s) && !result.includes(s)) result.push(s);
@@ -4025,6 +4065,10 @@
                         if (!book.data) book.data = {};
                         globalTotalBooks++;
                         let activeTotalQ = 0; let answered = 0; let totalMin = 0;
+                        let ownAttempts = 0;
+                        let pairedAttempts = 0;
+                        const commonTest = isCommonTestBook(bId);
+                        const isReview = isCommonTestReviewBook(bId);
 
                         if (book.sections && Array.isArray(book.sections)) {
                             book.sections.forEach(sec => {
@@ -4036,7 +4080,14 @@
                                     const validHistory = history.filter(h => h && h.mark && h.mark !== "ー");
                                     const latest = validHistory.length > 0 ? validHistory[validHistory.length - 1] : null;
                                     
-                                    if (latest && (latest.mark === "〇" || latest.mark === "×" || latest.mark === "△" || (latest.time && latest.time !== ""))) {
+                                    if (commonTest) {
+                                        const attempts = history.filter(isRecordedCommonTestAttempt).length;
+                                        if (attempts) {
+                                            answered++; globalAnsweredQ++;
+                                        }
+                                        ownAttempts += attempts;
+                                        pairedAttempts += getPairedCommonTestHistory(bId, sec.id, q).filter(isRecordedCommonTestAttempt).length;
+                                    } else if (latest && (latest.mark === "〇" || latest.mark === "×" || latest.mark === "△" || (latest.time && latest.time !== ""))) {
                                         answered++; globalAnsweredQ++;
                                     }
                                     if (history.length > 0) {
@@ -4070,6 +4121,7 @@
                                     </div>
                                     <div class="book-stats-row">
                                         <span>学習時間: ${Math.floor(totalMin/60)}時間${totalMin%60}分</span>
+                                        ${commonTest ? '<span>' + commonTestAttemptBadge(false, isReview ? pairedAttempts : ownAttempts) + commonTestAttemptBadge(true, isReview ? ownAttempts : pairedAttempts) + '</span>' : ""}
                                     </div>
                                     <div class="progress-bar-bg">
                                         <div class="progress-bar-fill" style="width: ${percent}%; background: linear-gradient(90deg, ${meta.color}99, ${meta.color});"></div>
@@ -4194,7 +4246,7 @@
                         const key=`${sec.id}_${q}`;
                         if(data[key+'_plan']!==date || moved.has(planWorkloadIdentity('book',id,sec.id,q)))continue;
                         const base=data[key+'_planBaseline'];
-                        if(hasPlanCompletionHistory(data[key+'_history'] || [],date,Number.isInteger(base)?base:null))continue;
+                        if(hasPlanCompletionHistory(data[key+'_history'] || [],date,Number.isInteger(base)?base:null,isCommonTestBook(id)))continue;
                         items.push(getBookStudyMetadata(id,sec.id,q));
                     }
                 });
@@ -4791,7 +4843,7 @@
                     if (!planDate) continue;
                     const history = getHistoryArrayBook(currentBookId, sec.id, q);
                     const baseline = Number.isInteger(book.data[`${key}_planBaseline`]) ? book.data[`${key}_planBaseline`] : null;
-                    if (!hasPlanCompletionHistory(history, planDate, baseline)) {
+                    if (!hasPlanCompletionHistory(history, planDate, baseline, isCommonTestBook())) {
                         targets.push({ key, planDate });
                     }
                 }
@@ -4833,7 +4885,7 @@
                         if (!planDate) continue;
                         const history = getHistoryArrayBook(bId, sec.id, q);
                         const baseline = Number.isInteger(book.data[`${key}_planBaseline`]) ? book.data[`${key}_planBaseline`] : null;
-                        if (!hasPlanCompletionHistory(history, planDate, baseline)) {
+                        if (!hasPlanCompletionHistory(history, planDate, baseline, isCommonTestBook(bId))) {
                             targets.push(() => { book.data[`${key}_plan`] = addLocalDays(planDate, days); });
                             targetCount++;
                         }
@@ -4928,8 +4980,13 @@
         //    → 予定日より前に前倒しで実施したケースを完了扱いにできる。
         // 2) 予定日当日または予定日以降の有効実績が存在する
         //    → 後日、実績日を予定日に戻して入力したケースやbaselineがずれた旧データにも対応できる。
-        function hasPlanCompletionHistory(history, planDate, planBaseline = null) {
+        function hasPlanCompletionHistory(history, planDate, planBaseline = null, commonTest = false) {
             const list = Array.isArray(history) ? history : [];
+            if (commonTest) {
+                // 予定より後に追加された試行で消化する。同日に入れた初回実績は次の予定に数えない。
+                if (Number.isInteger(planBaseline)) return list.slice(planBaseline).some(isRecordedCommonTestAttempt);
+                return !!planDate && list.some(h => isRecordedCommonTestAttempt(h) && h.date && h.date >= planDate);
+            }
             const valid = list.filter(h => h && h.mark && h.mark !== "ー");
             const completedByNewEntry = Number.isInteger(planBaseline) && valid.length > planBaseline;
             const completedByDate = !!planDate && valid.some(h => h.date && h.date >= planDate);
@@ -4942,7 +4999,7 @@
                 const task = Array.isArray(store.adHocTasks) ? store.adHocTasks.find(t => t && t.id === item.taskId) : null;
                 return !!(task && task.completed);
             }
-            return hasPlanCompletionHistory(item.history, item.planDate, item.planBaseline);
+            return hasPlanCompletionHistory(item.history, item.planDate, item.planBaseline, item.type === "book" && isCommonTestBook(item.bookId));
         }
 
         function getPortalPlanSummaryKey(item) {
@@ -5167,10 +5224,17 @@
                     chipStyle=` style="background:${escapeHtml(bg)}; border-color:rgba(71,85,105,.35); color:${escapeHtml(text)};"`;
                 }
                 const plannedTimeHtml=buildPortalPlanTimeSummary(v.targetPlans || []);
-                const countUnit = v.type === 'book' && isCommonTestBook(v.targetPlans[0]?.bookId) ? '回' : '問';
+                const commonTest = v.type === "book" && isCommonTestBook(v.targetPlans[0]?.bookId);
+                const countUnit = commonTest ? "回" : "問";
+                const reviewCount = commonTest ? v.targetPlans.filter(item => isCommonTestReviewBook(item.bookId)).length : 0;
+                const newCount = v.totalCount - reviewCount;
+                const attemptBadges = commonTest
+                    ? " " + (newCount ? commonTestAttemptBadge(false, newCount) : "") + (reviewCount ? commonTestAttemptBadge(true, reviewCount) : "")
+                    : "";
+                const commonTestClass = commonTest ? " common-test-plan" : "";
                 if (v.completed) {
                     const countText = v.type === "adhoc" ? "実績 完了" : `予定${v.totalCount}${countUnit} ／ 実績${v.actualCount}${countUnit}`;
-                    return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''} completed"${chipStyle} disabled aria-disabled="true"><span class="completed-task-label">${rankHtml}${escapeHtml(v.label)} </span><span class="completed-count">${countText}${plannedTimeHtml}</span></button>`;
+                    return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''}${commonTestClass} completed"${chipStyle} disabled aria-disabled="true"><span class="completed-task-label">${rankHtml}${escapeHtml(v.label)} </span>${attemptBadges}<span class="completed-count"> ${countText}${plannedTimeHtml}</span>${commonTest ? ' <span class="common-test-plan-done">✓ 完了</span>' : ""}</button>`;
                 }
                 const active=selected===v.key ? " active" : "";
                 const modeClass=isPriorityDate ? " priority-selecting" : "";
@@ -5178,7 +5242,7 @@
                     ? (isPriorityDate ? `assignPortalTaskPriority('${escapeHtml(planDate)}','${escapeHtml(v.key)}',event)` : `event.stopPropagation()`)
                     : `togglePortalPlanDateGroup('${escapeHtml(planDate)}','${escapeHtml(v.key)}',event)`;
                 const countText = v.type === "adhoc" ? "実績 未完了" : `予定${v.totalCount}${countUnit} ／ 実績${v.actualCount}${countUnit}`;
-                return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''}${active}${modeClass}"${chipStyle} onclick="${handler}">${rankHtml}${escapeHtml(v.label)} ／ ${countText}${plannedTimeHtml}</button>`;
+                return `<button type="button" class="plan-date-summary-chip${v.type==='adhoc'?' adhoc':''}${active}${modeClass}"${chipStyle} onclick="${handler}">${rankHtml}${escapeHtml(v.label)}${attemptBadges} ／ ${countText}${plannedTimeHtml}</button>`;
             }).join("");
         }
 
@@ -5544,6 +5608,7 @@
                         <div class="batsu-info">
                             <div class="batsu-q-title" style="color:${escapeHtml(planBookTextColor)};">
                                 <span>【${item.title}】 ${qDisplay}</span>
+                                ${isCommonTestBook(item.bookId) ? commonTestAttemptBadge(isCommonTestReviewBook(item.bookId)) : ""}
                                 ${starsDisplay ? `<span style="color:#d97706; font-size:0.8rem; letter-spacing:-1px;">${starsDisplay}</span>` : ''}
                                 ${markStatusTag}
                                 ${planDateTag}
@@ -5664,6 +5729,18 @@
             });
         }
         // ==========================================
+
+        function isRecordedCommonTestAttempt(entry) {
+            return !!entry && ((!!entry.mark && entry.mark !== "ー") || !!entry.time
+                || (entry.score != null && String(entry.score).trim() !== ""));
+        }
+
+        function commonTestAttemptBadge(isReview, count = null) {
+            const label = isReview ? "復習" : "新規";
+            const variant = isReview ? "is-review" : "is-new";
+            return '<span class="common-test-attempt-badge ' + variant + '">' + label
+                + (count === null ? "" : " " + count + "回") + '</span>';
+        }
 
         function getLatestEntry(secId, qNum) {
             const history = getHistoryArray(secId, qNum);
@@ -5873,7 +5950,7 @@
                             : [];
                         // 予定日当日または予定日以降の有効実績があれば消化済み。
                         const planBaseline = book.data[`${sec.id}_${qNum}_planBaseline`];
-                        const planConsumed = hasPlanCompletionHistory(planHistory, planDate, Number.isInteger(planBaseline) ? planBaseline : null);
+                        const planConsumed = hasPlanCompletionHistory(planHistory, planDate, Number.isInteger(planBaseline) ? planBaseline : null, isCommonTestBook());
                         if (planDate && !planConsumed) {
                             tdInput.classList.add("planned-cell");
                         }
@@ -5948,7 +6025,8 @@
             const book = store.books[currentBookId];
             const storedPlanDate = book?.data?.[`${secId}_${qNum}_plan`] || planDate || "";
             const storedPlanBaseline = book?.data?.[`${secId}_${qNum}_planBaseline`];
-            const planConsumed = hasPlanCompletionHistory(history, storedPlanDate, Number.isInteger(storedPlanBaseline) ? storedPlanBaseline : null);
+            const commonTest = isCommonTestBook();
+            const planConsumed = hasPlanCompletionHistory(history, storedPlanDate, Number.isInteger(storedPlanBaseline) ? storedPlanBaseline : null, commonTest);
 
             // 予定登録の黒反転は未消化の予定だけ。実績登録/取消の直後にもここで再判定する。
             td.classList.remove("planned-cell");
@@ -5992,9 +6070,6 @@
                 let mColor = latest.mark === "〇" ? "#10b981" : (latest.mark === "×" ? "#e11d48" : "#9ca3af");
                 latestStatus += `<span style="color:${mColor}">${latest.mark}</span>`;
             }
-            if (isCommonTestBook() && latest.score !== undefined && latest.score !== "") {
-                latestStatus += `${latestStatus ? ' ' : ''}<span style="color:#0369a1;font-weight:900;">${latest.score}点</span>`;
-            }
             if (latest.time) latestStatus += `${latestStatus ? ' ' : ''}${latest.time}分`;
 
             let planBadge = "";
@@ -6004,13 +6079,39 @@
                 planBadge = `<div class="planned-date-badge">📅 ${shortPDate}</div>`;
             }
 
+            const studyBadge = buildBookStudyBadge(currentBookId, secId, qNum);
+            if (commonTest) {
+                const isReview = isCommonTestReviewBook();
+                const pairedHistory = getPairedCommonTestHistory(currentBookId, secId, qNum);
+                td.innerHTML = `
+                    <div class="input-cell-display has-study-meta">
+                        ${planBadge}${studyBadge}
+                        <div class="common-test-cell-results">
+                            ${buildCommonTestCellResult(false, isReview ? pairedHistory : history)}
+                            ${buildCommonTestCellResult(true, isReview ? history : pairedHistory)}
+                        </div>
+                    </div>`;
+                return;
+            }
             td.innerHTML = `
-                <div class="input-cell-display${buildBookStudyBadge(currentBookId,secId,qNum)?' has-study-meta':''}">
-                    ${planBadge}
-                    ${buildBookStudyBadge(currentBookId,secId,qNum)}
+                <div class="input-cell-display${studyBadge ? ' has-study-meta' : ''}">
+                    ${planBadge}${studyBadge}
                     <div class="cell-history-flow">${flowHtml}</div>
                     <div class="cell-subinfo"><span class="cell-date${latest.date && latest.date === currentBookLatestHistoryDate ? ' cell-date-latest' : ''}" title="${latest.date && latest.date === currentBookLatestHistoryDate ? 'この問題集の最新実績日' : ''}">${shortDate}</span><span class="cell-latest-status">${latestStatus}</span></div>
                 </div>`;
+        }
+
+        function buildCommonTestCellResult(isReview, history) {
+            const latest = history.findLast(isRecordedCommonTestAttempt);
+            const badge = commonTestAttemptBadge(isReview);
+            if (!latest) return `<div class="common-test-cell-result">${badge}<span>未記録</span></div>`;
+            const date = String(latest.date || "");
+            const shortDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(5).replace("-", "/") : date;
+            const recent = date && date === currentBookLatestHistoryDate ? " cell-date-latest" : "";
+            const score = latest.score != null && latest.score !== "" ? `${escapeHtml(latest.score)}点` : "";
+            const mark = latest.mark && latest.mark !== "ー" ? escapeHtml(latest.mark) : "";
+            const time = latest.time ? `${escapeHtml(latest.time)}分` : "";
+            return `<div class="common-test-cell-result">${badge}<strong>${[mark, score, time].filter(Boolean).join(" ")}</strong><span class="cell-date${recent}" title="${escapeHtml(date)}">${escapeHtml(shortDate)}</span></div>`;
         }
 
         function toggleSection(secId, isChecked) {
@@ -6302,7 +6403,38 @@
         // ----------------------------------------------------
         function isCommonTestBook(bookId = currentBookId) {
             const book = store.books?.[bookId];
-            return !!book && (book.subject === "共通テスト" || String(bookId || "").startsWith("book_common_test_"));
+            return !!book && (book.subject === "共通テスト" || isCommonTestReviewBook(bookId)
+                || String(bookId || "").startsWith("book_common_test_"));
+        }
+
+        function isCommonTestReviewBook(bookId = currentBookId) {
+            return store.books?.[bookId]?.subject === "共通テスト復習" || !!store.books?.[bookId]?.sourceBookId;
+        }
+
+        function getPairedCommonTestHistory(bookId, secId, qNum) {
+            const book = store.books[bookId];
+            const partnerId = book.sourceBookId || getCommonTestReviewId(bookId);
+            const partner = store.books[partnerId];
+            if (!Array.isArray(partner?.sections)) return [];
+            const section = book.sections?.find(candidate => String(candidate.id) === String(secId));
+            if (!section) return [];
+            const matchingSections = partner.sections.filter(candidate => candidate.name === section.name && (candidate.label || "") === (section.label || ""));
+            const partnerSection = matchingSections.find(candidate => String(candidate.id) === String(secId))
+                || (matchingSections.length === 1 ? matchingSections[0] : null);
+            if (!partnerSection) return [];
+            const label = book.data?.[`${secId}_${qNum}_customNum`] || "";
+            const partnerLabel = row => partner.data?.[`${partnerSection.id}_${row}_customNum`] || "";
+            let row = qNum;
+            if (row > partnerSection.count || partnerLabel(row) !== label) {
+                if (!label) return [];
+                const matches = [];
+                for (let i = 1; i <= partnerSection.count; i++) {
+                    if (partnerLabel(i) === label) matches.push(i);
+                }
+                if (matches.length !== 1) return [];
+                row = matches[0];
+            }
+            return getHistoryArrayBook(partnerId, partnerSection.id, row);
         }
 
         function openModal(secId, qNum) {
@@ -6328,18 +6460,24 @@
             }
 
             document.getElementById("modalTitle").innerText = `${qDispLabel} の記録`;
-            document.getElementById("modalScoreGroup").style.display = isCommonTestBook() ? "flex" : "none";
+            const commonTest = isCommonTestBook();
+            document.getElementById("modalScoreGroup").style.display = commonTest ? "flex" : "none";
 
             const history = getHistoryArray(secId, qNum);
             const historyListEl = document.getElementById("modalHistoryList");
-            if (history.length === 0) {
+            const isReview = commonTest && isCommonTestReviewBook();
+            if (commonTest) {
+                const pairedHistory = getPairedCommonTestHistory(currentBookId, secId, qNum);
+                historyListEl.innerHTML = buildCommonTestHistorySection(false, isReview ? pairedHistory : history, !isReview)
+                    + buildCommonTestHistorySection(true, isReview ? history : pairedHistory, isReview);
+            } else if (history.length === 0) {
                 historyListEl.innerHTML = '<span style="color:#6b7280;">まだ記録がありません</span>';
             } else {
                 historyListEl.innerHTML = history.map((h, i) => {
                     if(!h) return '';
                     const t = h.time ? `${h.time}分` : '';
                     const d = h.date || '';
-                    const s = h.score !== undefined && h.score !== '' ? `${h.score}点` : '';
+                    const s = h.score != null && h.score !== '' ? `${escapeHtml(h.score)}点` : '';
                     return `
                         <div class="history-item" onclick="selectHistoryAttempt(${i})">
                             <span><strong>${i + 1}回目:</strong> <span style="font-weight:bold; ${h.mark==='〇'?'color:#10b981':(h.mark==='×'?'color:#e11d48':'')}">${h.mark || 'ー'}</span>${s ? ` ${s}` : ''}</span>
@@ -6353,11 +6491,29 @@
             select.innerHTML = "";
             history.forEach((_, idx) => { select.innerHTML += `<option value="${idx}">${idx + 1}回目</option>`; });
             const newIndex = history.length;
-            select.innerHTML += `<option value="${newIndex}">${newIndex + 1}回目 (新規)</option>`;
+            const newLabel = commonTest ? (isReview ? "復習の記録を追加" : "新規の記録を追加") : "新規";
+            select.innerHTML += `<option value="${newIndex}">${newIndex + 1}回目 (${newLabel})</option>`;
             select.value = newIndex;
             onAttemptChange();
 
             document.getElementById("inputModal").classList.add("active");
+        }
+
+        function buildCommonTestHistorySection(isReview, history, editable) {
+            const rows = history.map((entry, index) => {
+                if (!isRecordedCommonTestAttempt(entry)) return "";
+                const score = entry.score != null && entry.score !== "" ? `${escapeHtml(entry.score)}点` : "";
+                const time = entry.time ? `${escapeHtml(entry.time)}分` : "";
+                const rowAction = editable ? ` onclick="selectHistoryAttempt(${index})"` : "";
+                return `<div class="history-item${editable ? "" : " readonly"}"${rowAction}>
+                    <span><strong>${index + 1}回目</strong> ${escapeHtml(entry.mark || "ー")} ${score}</span>
+                    <span>${time} ${escapeHtml(entry.date || "")}</span>
+                </div>`;
+            }).join("");
+            return `<div class="common-test-record-section">
+                <div class="common-test-record-heading">${commonTestAttemptBadge(isReview)}${editable ? "この問題集で編集" : "参照のみ"}</div>
+                ${rows || '<span style="color:#64748b;">まだ記録がありません</span>'}
+            </div>`;
         }
 
         function selectHistoryAttempt(index) {
@@ -6400,8 +6556,12 @@
 
             if (selectedIdx < history.length) {
                 history.splice(selectedIdx, 1);
-                
+
                 const book = store.books[currentBookId];
+                const baselineKey = `${secId}_${qNum}_planBaseline`;
+                if (isCommonTestBook() && Number.isInteger(book.data[baselineKey]) && selectedIdx < book.data[baselineKey]) {
+                    book.data[baselineKey]--;
+                }
                 book.data[`${secId}_${qNum}_history`] = history;
                 
 
@@ -6548,7 +6708,7 @@
                 const planKey = `${secId}_${qNum}_plan`;
                 const baselineKey = `${secId}_${qNum}_planBaseline`;
                 if (book && book.data && book.data[planKey] && !Number.isInteger(book.data[baselineKey])) {
-                    const validBefore = history.filter(h => h && h.mark && h.mark !== "ー").length;
+                    const validBefore = commonTest ? history.length : history.filter(h => h && h.mark && h.mark !== "ー").length;
                     book.data[baselineKey] = validBefore;
                 }
                 history.push(newEntry);
@@ -6586,7 +6746,7 @@
                     currentBookId = bookId;
                     const textLines = book.sections.map(section => {
                         const label = getSectionLabel(book.title, section.id);
-                        if (book.subject === "共通テスト" && !label) return `${section.name}, ${section.count}`;
+                        if (isCommonTestBook(bookId) && !label) return `${section.name}, ${section.count}`;
                         return `${label}, ${section.name}, ${section.count}`;
                     });
                     currentBookId = backupBookId;
@@ -6616,6 +6776,7 @@
             if (!subject) return alert("科目を選択してください。");
             if (!text) return alert("単元・問題数を入力してください。");
 
+            const commonTest = subject === "共通テスト" || subject === "共通テスト復習";
             const lines = text.split("\n");
             const newSections = [];
             let secCounter = 1;
@@ -6624,7 +6785,7 @@
                 const line = rawLine.trim();
                 if (!line) continue;
                 const parts = line.replace(/[，、\t]/g, ",").split(",").map(p => p.trim());
-                if (subject === "共通テスト") {
+                if (commonTest) {
                     const name = parts.at(-2);
                     const count = Number(parts.at(-1));
                     if (![2, 3].includes(parts.length) || !name || !Number.isSafeInteger(count) || count < 1) {
@@ -6643,7 +6804,7 @@
                     const count = parseInt(parts[1], 10);
                     if (name && !isNaN(count) && count > 0) {
                         const section = { id: secCounter++, name: name, count: count };
-                        if (subject === "共通テスト") section.label = "";
+                        if (commonTest) section.label = "";
                         newSections.push(section);
                     }
                 }
@@ -6728,6 +6889,7 @@
                         store = importedStore;
                         updateZkaiPracticeEditions(store.books);
                         applyCommonTestTargetTimes(store.books);
+                        initializeCommonTestReviews(store);
                         if (!Array.isArray(store.adHocTasks)) store.adHocTasks = [];
                         if (!Array.isArray(store.homeworks)) store.homeworks = [];
                         if (!Array.isArray(store.lessonGroups)) store.lessonGroups = [];
@@ -7286,15 +7448,17 @@
             if (!fromDate || !toDate) return alert("期間を正しく指定してください。");
 
             // 学習実績レポートの表示順
-            const reportGroupOrder = ["理系科目", "文系科目", "その他"];
+            const reportGroupOrder = ["理系科目", "文系科目", "共通テスト", "その他"];
             const reportSubjectOrder = {
                 "理系科目": ["数学", "物理", "化学", "生物"],
                 "文系科目": ["英語", "国語", "社会"],
+                "共通テスト": ["共通テスト", "共通テスト復習"],
                 "その他": ["その他"]
             };
             const getReportGroup = (subject) => {
                 if (["数学", "物理", "化学", "生物"].includes(subject)) return "理系科目";
                 if (["英語", "国語", "社会"].includes(subject)) return "文系科目";
+                if (subject === "共通テスト" || subject === "共通テスト復習") return "共通テスト";
                 return "その他";
             };
 
@@ -7311,19 +7475,19 @@
                 let bookRev = 0;
                 let bookMin = 0;
                 const bookCellMap = new Map();
+                const commonTest = isCommonTestBook(bId);
 
                 if (book.sections) book.sections.forEach(sec => {
                     if (book.data["sec_disabled_" + sec.id]) return;
                     for (let q = 1; q <= sec.count; q++) {
                         const history = book.data[`${sec.id}_${q}_history`] || [];
-                        history.forEach((h, index) => {
-                            if (h && h.date >= fromDate && h.date <= toDate) {
-                                if (h.mark === "〇" || h.mark === "×" || h.mark === "△" || (h.time && h.time !== "")) {
-                                    if (index === 0) bookNew++; else bookRev++;
-                                    if (h.time) bookMin += parseInt(h.time, 10) || 0;
-                                    bookCellMap.set(`${sec.id}_${q}`, { secId: sec.id, qNum: q });
-                                }
-                            }
+                        const attempts = commonTest ? history.filter(isRecordedCommonTestAttempt) : history;
+                        attempts.forEach((h, index) => {
+                            if (!h || !(h.date >= fromDate && h.date <= toDate)) return;
+                            if (!commonTest && !(h.mark === "〇" || h.mark === "×" || h.mark === "△" || (h.time && h.time !== ""))) return;
+                            if (commonTest ? !isCommonTestReviewBook(bId) : index === 0) bookNew++; else bookRev++;
+                            if (h.time) bookMin += parseInt(h.time, 10) || 0;
+                            bookCellMap.set(`${sec.id}_${q}`, { secId: sec.id, qNum: q });
                         });
                     }
                 });
@@ -7339,6 +7503,8 @@
                         type: "book",
                         group: getReportGroup(subject),
                         subject,
+                        bookNew,
+                        bookRev,
                         title: book.title || "問題集",
                         html: `
                             <div style="background: white; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
@@ -7350,8 +7516,9 @@
                                     <button class="btn btn-outline" style="padding:5px 10px; font-size:0.72rem; white-space:nowrap;" onclick="openReportBookDetail('${bId}', '${encodedReportCells}')">明細</button>
                                 </div>
                                 <div style="display: flex; gap: 12px; flex-wrap:wrap; font-size: 0.8rem; color: #475569;">
+                                    ${commonTest ? commonTestAttemptBadge(false, bookNew) + commonTestAttemptBadge(true, bookRev) : `
                                     <span>🆕 新規: <strong style="color: var(--primary-color);">${bookNew}</strong> 問</span>
-                                    <span>🔄 復習: <strong style="color: #f59e0b;">${bookRev}</strong> 回</span>
+                                    <span>🔄 復習: <strong style="color: #f59e0b;">${bookRev}</strong> 回</span>`}
                                     <span>⏱️ 時間: <strong>${Math.floor(bookMin/60)}時間${bookMin%60}分</strong></span>
                                     <span>対象セル: <strong>${reportCells.length}</strong> 個</span>
                                 </div>
@@ -7431,14 +7598,20 @@
                 const groupItems = reportItems.filter(item => item.group === group);
                 if (!groupItems.length) return;
 
-                const groupIcon = group === "理系科目" ? "🔬" : (group === "文系科目" ? "📚" : "📌");
-                detailHtml += `<div style="margin:18px 0 8px; font-weight:bold; color:#0f172a; font-size:0.95rem; border-bottom:2px solid #cbd5e1; padding-bottom:6px;">${groupIcon} ${group}</div>`;
+                const groupIcon = { "理系科目": "🔬", "文系科目": "📚", "共通テスト": "📝" }[group] || "📌";
+                const commonTestTotals = group === "共通テスト"
+                    ? " " + commonTestAttemptBadge(false, groupItems.reduce((sum, item) => sum + (item.bookNew || 0), 0))
+                        + commonTestAttemptBadge(true, groupItems.reduce((sum, item) => sum + (item.bookRev || 0), 0))
+                    : "";
+                detailHtml += `<div style="margin:18px 0 8px; font-weight:bold; color:#0f172a; font-size:0.95rem; border-bottom:2px solid #cbd5e1; padding-bottom:6px;">${groupIcon} ${group}${commonTestTotals}</div>`;
 
                 const subjects = [...new Set(groupItems.map(item => item.subject))].sort((a, b) => subjectRank(group, a) - subjectRank(group, b));
                 subjects.forEach(subject => {
                     const subjectItems = groupItems.filter(item => item.subject === subject);
                     const meta = subjectMeta[subject] || subjectMeta["その他"];
-                    detailHtml += `<div style="margin:10px 0 7px; font-weight:bold; font-size:0.82rem; color:${meta.text || '#475569'};">${meta.icon || '📌'} ${escapeHtml(subject)}</div>`;
+                    if (!(group === "共通テスト" && subject === group)) {
+                        detailHtml += `<div style="margin:10px 0 7px; font-weight:bold; font-size:0.82rem; color:${meta.text || '#475569'};">${meta.icon || '📌'} ${escapeHtml(subject)}</div>`;
+                    }
                     detailHtml += subjectItems.map(item => item.html).join('');
                 });
             });
