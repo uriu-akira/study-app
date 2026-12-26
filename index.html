@@ -680,13 +680,35 @@
 
         .batsu-list-container { flex: 1; padding: 16px; overflow-y: auto; max-width: 900px; margin: 0 auto; width: 100%; }
         .batsu-card-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-        .plan-stopwatch { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 12px; margin:8px 0; background:#f0fdfa; color:#134e4a; border:1px solid #5eead4; border-radius:8px; box-shadow:0 2px 5px rgba(15,118,110,.12); }
-        .plan-stopwatch[hidden], #adhocActualTimeGroup[hidden] { display:none; }
-        .plan-stopwatch-target { flex:1 1 12rem; font-size:.78rem; font-weight:700; }
-        .plan-stopwatch-time { min-width:5rem; font-size:1rem; font-weight:900; font-variant-numeric:tabular-nums; }
-        .plan-stopwatch-actions, .plan-record-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
-        .plan-record-actions { justify-content:flex-end; }
-        .plan-stopwatch-start { background:#fff; border-color:#0f766e; color:#115e59; }
+        #adhocActualTimeGroup[hidden], #planStopwatchReopen[hidden] { display:none; }
+        .plan-stopwatch {
+            width:min(34rem, calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto;
+            margin:auto; padding:clamp(16px, 4vw, 28px); border:1px solid #99f6e4; border-radius:16px;
+            background:#f0fdfa; color:#134e4a; box-shadow:0 18px 60px rgba(15,23,42,.28);
+        }
+        .plan-stopwatch::backdrop { background:rgba(15,23,42,.5); }
+        .plan-stopwatch-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+        .plan-stopwatch-header h2 { margin:0; font-size:1.2rem; }
+        .plan-stopwatch-target { margin:12px 0 0; overflow-wrap:anywhere; font-size:.9rem; font-weight:700; }
+        .plan-stopwatch-time {
+            display:block; padding:12px 0 18px; text-align:center; font-size:clamp(2.6rem, 11vw, 5.25rem);
+            line-height:1.05; font-weight:900; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+        }
+        .plan-stopwatch-actions { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+        .plan-stopwatch .btn { min-height:48px; padding:10px 14px; font-size:1rem; }
+        .plan-stopwatch .plan-stopwatch-main { min-height:56px; }
+        .plan-stopwatch-apply { background:#0f766e; color:#fff; }
+        .plan-stopwatch-apply:disabled { opacity:.55; cursor:default; }
+        .plan-stopwatch-reset { grid-column:1 / -1; justify-self:center; color:#475569; }
+        .plan-record-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; }
+        .plan-stopwatch-start, #planStopwatchReopen {
+            min-height:44px; min-width:76px; padding:8px 14px; font-size:.9rem;
+            background:#fff; border-color:#0f766e; color:#115e59;
+        }
+        #planStopwatchReopen { position:sticky; top:0; z-index:20; margin:6px 0; }
+        @media (max-width:360px) {
+            .plan-stopwatch-actions { grid-template-columns:minmax(0,1fr); }
+        }
         .report-exam-time { background:#fff; padding:10px 12px; border-radius:8px; border:1px solid var(--border-color); margin-bottom:8px; }
         .plan-date-group-header {
             display: flex; align-items: center; gap: 10px;
@@ -1479,15 +1501,7 @@
             <div class="portal-plan-toolbar">
                 <div style="font-size:0.72rem; color:#64748b;">問題集・過去問の予定と、単発タスクをまとめて管理できます。</div>
             </div>
-            <div id="planStopwatch" class="plan-stopwatch" role="group" aria-label="ストップウォッチ" hidden>
-                <div id="planStopwatchTarget" class="plan-stopwatch-target"></div>
-                <span id="planStopwatchTime" class="plan-stopwatch-time" role="timer">0m0s</span>
-                <div class="plan-stopwatch-actions">
-                    <button id="planStopwatchToggle" type="button" class="btn btn-outline" onclick="togglePlanStopwatch()">一時停止</button>
-                    <button id="planStopwatchApply" type="button" class="btn" style="background:#0f766e;color:#fff;" onclick="applyPlanStopwatch()">記録に反映</button>
-                    <button type="button" class="btn btn-outline" onclick="resetPlanStopwatch()">リセット</button>
-                </div>
-            </div>
+            <button id="planStopwatchReopen" type="button" class="btn btn-outline" onclick="showPlanStopwatchWindow()" hidden>ストップウォッチを表示</button>
             <div class="portal-plan-tabs" id="portalPlanTabs">
                 <button class="portal-plan-tab active" data-subject="all" onclick="setPortalPlanSubject('all')">全科目</button>
                 <button class="portal-plan-tab" data-subject="英語" onclick="setPortalPlanSubject('英語')">英語</button>
@@ -1543,6 +1557,20 @@
             <div class="batsu-card-grid" id="portalPlanCardGrid"></div>
         </div>
     </div>
+
+    <dialog id="planStopwatch" class="plan-stopwatch" aria-labelledby="planStopwatchTitle">
+        <div class="plan-stopwatch-header">
+            <h2 id="planStopwatchTitle">ストップウォッチ</h2>
+            <button type="button" class="btn btn-outline" onclick="closePlanStopwatchWindow()">閉じる</button>
+        </div>
+        <div id="planStopwatchTarget" class="plan-stopwatch-target"></div>
+        <span id="planStopwatchTime" class="plan-stopwatch-time" role="timer">0m0s</span>
+        <div class="plan-stopwatch-actions">
+            <button id="planStopwatchToggle" type="button" class="btn btn-outline plan-stopwatch-main" onclick="togglePlanStopwatch()" autofocus>一時停止</button>
+            <button id="planStopwatchApply" type="button" class="btn plan-stopwatch-main plan-stopwatch-apply" onclick="applyPlanStopwatch()">記録に反映</button>
+            <button type="button" class="btn btn-outline plan-stopwatch-reset" onclick="resetPlanStopwatch()">リセット</button>
+        </div>
+    </dialog>
 
     <!-- ==============================
          画面H: 宿題進捗
@@ -5372,10 +5400,21 @@
             return planStopwatch.elapsedMs + (planStopwatch.startedAt === null ? 0 : Math.max(0, Date.now() - planStopwatch.startedAt));
         }
 
+        function showPlanStopwatchWindow() {
+            if (!planStopwatch) return;
+            const dialog = document.getElementById("planStopwatch");
+            refreshPlanStopwatch();
+            if (!dialog.open) dialog.showModal();
+        }
+
+        function closePlanStopwatchWindow() {
+            const dialog = document.getElementById("planStopwatch");
+            if (dialog.open) dialog.close();
+        }
+
         function refreshPlanStopwatch() {
-            const panel = document.getElementById("planStopwatch");
             const running = !!planStopwatch && planStopwatch.startedAt !== null;
-            panel.hidden = !planStopwatch;
+            document.getElementById("planStopwatchReopen").hidden = !planStopwatch;
             if (running && planStopwatchTimer === null) planStopwatchTimer = setInterval(refreshPlanStopwatch, 250);
             else if (!running && planStopwatchTimer !== null) {
                 clearInterval(planStopwatchTimer);
@@ -5393,13 +5432,13 @@
             const key = getPortalPlanItemKey(item);
             if (planStopwatch) {
                 if (planStopwatch.key !== key) alert("計測中の予定を記録するか、リセットしてから別の計測を始めてください。");
-                else document.getElementById("planStopwatch").scrollIntoView({block:"nearest"});
+                else showPlanStopwatchWindow();
                 return;
             }
             planStopwatch = {key, label, elapsedMs:0, startedAt:Date.now()};
             planStopwatchItem = item;
             savePlanStopwatch();
-            refreshPlanStopwatch();
+            showPlanStopwatchWindow();
         }
 
         function togglePlanStopwatch() {
@@ -5417,6 +5456,7 @@
             planStopwatch = null;
             planStopwatchItem = null;
             appliedPlanStopwatch = null;
+            closePlanStopwatchWindow();
             savePlanStopwatch();
             refreshPlanStopwatch();
         }
@@ -5442,6 +5482,7 @@
             if (planStopwatch.startedAt !== null) togglePlanStopwatch();
             const time = formatActualDuration(Math.floor(planStopwatchElapsedMs() / 1000));
             appliedPlanStopwatch = {key:planStopwatch.key, attempt:item.history.length, time};
+            closePlanStopwatchWindow();
             if (item.type === "book") {
                 currentBookId = item.bookId;
                 openModal(item.secId, item.qNum);
