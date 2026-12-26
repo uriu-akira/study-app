@@ -700,6 +700,11 @@
         .plan-stopwatch-apply { background:#0f766e; color:#fff; }
         .plan-stopwatch-apply:disabled { opacity:.55; cursor:default; }
         .plan-stopwatch-reset { grid-column:1 / -1; justify-self:center; color:#475569; }
+        .plan-stopwatch-lock { margin-top:12px; padding-top:12px; border-top:1px solid #99f6e4; }
+        .plan-stopwatch-lock[hidden] { display:none; }
+        .plan-stopwatch-lock .btn { width:100%; }
+        .plan-stopwatch-lock .btn[aria-pressed="true"] { background:#ccfbf1; border-color:#0f766e; }
+        .plan-stopwatch-lock p { margin:6px 0 0; font-size:.78rem; line-height:1.5; color:#334155; }
         .plan-record-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; }
         .plan-stopwatch-start, #planStopwatchReopen {
             min-height:44px; min-width:76px; padding:8px 14px; font-size:.9rem;
@@ -1569,6 +1574,10 @@
             <button id="planStopwatchToggle" type="button" class="btn btn-outline plan-stopwatch-main" onclick="togglePlanStopwatch()" autofocus>一時停止</button>
             <button id="planStopwatchApply" type="button" class="btn plan-stopwatch-main plan-stopwatch-apply" onclick="applyPlanStopwatch()">記録に反映</button>
             <button type="button" class="btn btn-outline plan-stopwatch-reset" onclick="resetPlanStopwatch()">リセット</button>
+        </div>
+        <div id="planStopwatchLockControls" class="plan-stopwatch-lock" hidden>
+            <button id="planStopwatchLockButton" type="button" class="btn btn-outline" aria-pressed="false" onclick="togglePlanStopwatchLockControls()">ロック画面操作</button>
+            <p id="planStopwatchLockStatus" aria-live="polite">オンにすると、対応端末のメディア操作欄で一時停止・再開できます。無音の音声を使うため、他の音楽や動画が止まる場合があります。</p>
         </div>
     </dialog>
 
@@ -5441,18 +5450,137 @@
             showPlanStopwatchWindow();
         }
 
-        function togglePlanStopwatch() {
-            if (!planStopwatch) return;
-            if (planStopwatch.startedAt === null) planStopwatch.startedAt = Date.now();
+
+        // The OS exposes lock-screen media buttons only while a media session is active.
+        // Opt in per measurement. The silent track is local and the timer still uses wall-clock time.
+        let planStopwatchAudio = null;
+
+        function makeStopwatchSilence() {
+            const sampleRate = 8000;
+            const length = sampleRate * 8;
+            const wave = new Uint8Array(44 + length);
+            const view = new DataView(wave.buffer);
+            wave.set([82, 73, 70, 70], 0); // RIFF
+            view.setUint32(4, 36 + length, true);
+            wave.set([87, 65, 86, 69, 102, 109, 116, 32], 8); // WAVE fmt
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true); // PCM
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate, true);
+            view.setUint16(32, 1, true);
+            view.setUint16(34, 8, true);
+            wave.set([100, 97, 116, 97], 36); // data
+            view.setUint32(40, length, true);
+            wave.fill(128, 44);
+            return URL.createObjectURL(new Blob([wave], {type:"audio/wav"}));
+        }
+
+        function updateStopwatchMediaState() {
+            if (!planStopwatchAudio || !planStopwatch) return;
+            const session = navigator.mediaSession;
+            const running = planStopwatch.startedAt !== null;
+            const elapsed = planStopwatchElapsedMs() / 1000;
+            if (typeof MediaMetadata === "function") {
+                session.metadata = new MediaMetadata({
+                    title: running ? "学習ストップウォッチ" : "一時停止 " + formatActualDuration(Math.floor(elapsed)),
+                    artist: planStopwatch.label
+                });
+            }
+            session.playbackState = running && !planStopwatchAudio.paused ? "playing" : "paused";
+            // Some devices hide elapsed time for media that has no fixed end.
+            try { session.setPositionState?.({duration:Infinity, position:elapsed, playbackRate:1}); } catch (error) {}
+        }
+
+        async function playStopwatchMedia(audio) {
+            try {
+                await audio.play();
+            } catch (error) {
+                if (planStopwatchAudio === audio && planStopwatch?.startedAt !== null) {
+                    disablePlanStopwatchLockControls("メディア操作を有効にできませんでした。アプリ内で計測を続けます。");
+                }
+                return;
+            }
+            if (planStopwatchAudio !== audio) return;
+            if (planStopwatch.startedAt === null) audio.pause();
+            updateStopwatchMediaState();
+        }
+
+        function disablePlanStopwatchLockControls(message = "ロック画面操作はオフです。") {
+            const audio = planStopwatchAudio;
+            if (!audio) return;
+            planStopwatchAudio = null;
+            audio.pause();
+            const url = audio.src;
+            audio.removeAttribute("src");
+            audio.remove();
+            URL.revokeObjectURL(url);
+            const session = navigator.mediaSession;
+            for (const action of ["play", "pause"]) {
+                try { session.setActionHandler(action, null); } catch (error) {}
+            }
+            session.metadata = null;
+            session.playbackState = "none";
+            try { session.setPositionState?.(); } catch (error) {}
+            document.getElementById("planStopwatchLockButton").setAttribute("aria-pressed", "false");
+            document.getElementById("planStopwatchLockStatus").textContent = message;
+        }
+
+        function togglePlanStopwatchLockControls() {
+            if (!planStopwatch || typeof navigator.mediaSession?.setActionHandler !== "function") return;
+            if (planStopwatchAudio) {
+                disablePlanStopwatchLockControls();
+                return;
+            }
+            const session = navigator.mediaSession;
+            const audio = new Audio();
+            audio.loop = true;
+            audio.hidden = true;
+            audio.src = makeStopwatchSilence();
+            document.body.appendChild(audio);
+            planStopwatchAudio = audio;
+            try {
+                session.setActionHandler("play", () => setPlanStopwatchRunning(true));
+                session.setActionHandler("pause", () => setPlanStopwatchRunning(false));
+            } catch (error) {
+                disablePlanStopwatchLockControls("このブラウザーではロック画面の再生・一時停止を利用できません。");
+                return;
+            }
+            audio.addEventListener("pause", () => {
+                if (planStopwatchAudio === audio && planStopwatch.startedAt !== null) {
+                    updateStopwatchMediaState();
+                    document.getElementById("planStopwatchLockStatus").textContent =
+                        "メディア操作が中断されました。必要なら連携を入れ直してください。計測は継続中です。";
+                }
+            });
+            document.getElementById("planStopwatchLockButton").setAttribute("aria-pressed", "true");
+            document.getElementById("planStopwatchLockStatus").textContent =
+                "対応端末のメディア操作欄で一時停止・再開できます。経過時間の表示は端末やブラウザーによって異なります。";
+            updateStopwatchMediaState();
+            playStopwatchMedia(audio);
+        }
+
+        function setPlanStopwatchRunning(running) {
+            if (!planStopwatch || running === (planStopwatch.startedAt !== null)) return;
+            if (running) planStopwatch.startedAt = Date.now();
             else {
                 planStopwatch.elapsedMs = planStopwatchElapsedMs();
                 planStopwatch.startedAt = null;
             }
             savePlanStopwatch();
             refreshPlanStopwatch();
+            if (!planStopwatchAudio) return;
+            if (running) playStopwatchMedia(planStopwatchAudio);
+            else planStopwatchAudio.pause();
+            updateStopwatchMediaState();
+        }
+
+        function togglePlanStopwatch() {
+            if (planStopwatch) setPlanStopwatchRunning(planStopwatch.startedAt === null);
         }
 
         function discardPlanStopwatch() {
+            disablePlanStopwatchLockControls();
             planStopwatch = null;
             planStopwatchItem = null;
             appliedPlanStopwatch = null;
@@ -5479,7 +5607,8 @@
                 alert("この予定は記録できる状態ではありません。");
                 return;
             }
-            if (planStopwatch.startedAt !== null) togglePlanStopwatch();
+            if (planStopwatch.startedAt !== null) setPlanStopwatchRunning(false);
+            disablePlanStopwatchLockControls();
             const time = formatActualDuration(Math.floor(planStopwatchElapsedMs() / 1000));
             appliedPlanStopwatch = {key:planStopwatch.key, attempt:item.history.length, time};
             closePlanStopwatchWindow();
@@ -8740,6 +8869,13 @@
                 
                 loadStore();
                 loadPlanStopwatch();
+                document.getElementById("planStopwatchLockControls").hidden =
+                    typeof navigator.mediaSession?.setActionHandler !== "function";
+                document.addEventListener("visibilitychange", () => {
+                    if (document.visibilityState !== "visible" || !planStopwatch) return;
+                    refreshPlanStopwatch();
+                    updateStopwatchMediaState();
+                });
                 showDashboard();
             } catch (e) {
                 console.error("起動時にエラーが発生しました:", e);
