@@ -680,6 +680,14 @@
 
         .batsu-list-container { flex: 1; padding: 16px; overflow-y: auto; max-width: 900px; margin: 0 auto; width: 100%; }
         .batsu-card-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+        .plan-stopwatch { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 12px; margin:8px 0; background:#f0fdfa; color:#134e4a; border:1px solid #5eead4; border-radius:8px; box-shadow:0 2px 5px rgba(15,118,110,.12); }
+        .plan-stopwatch[hidden], #adhocActualTimeGroup[hidden] { display:none; }
+        .plan-stopwatch-target { flex:1 1 12rem; font-size:.78rem; font-weight:700; }
+        .plan-stopwatch-time { min-width:5rem; font-size:1rem; font-weight:900; font-variant-numeric:tabular-nums; }
+        .plan-stopwatch-actions, .plan-record-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+        .plan-record-actions { justify-content:flex-end; }
+        .plan-stopwatch-start { background:#fff; border-color:#0f766e; color:#115e59; }
+        .report-exam-time { background:#fff; padding:10px 12px; border-radius:8px; border:1px solid var(--border-color); margin-bottom:8px; }
         .plan-date-group-header {
             display: flex; align-items: center; gap: 10px;
             margin: 18px 0 2px; padding: 9px 12px;
@@ -1471,6 +1479,15 @@
             <div class="portal-plan-toolbar">
                 <div style="font-size:0.72rem; color:#64748b;">問題集・過去問の予定と、単発タスクをまとめて管理できます。</div>
             </div>
+            <div id="planStopwatch" class="plan-stopwatch" role="group" aria-label="ストップウォッチ" hidden>
+                <div id="planStopwatchTarget" class="plan-stopwatch-target"></div>
+                <span id="planStopwatchTime" class="plan-stopwatch-time" role="timer">0m0s</span>
+                <div class="plan-stopwatch-actions">
+                    <button id="planStopwatchToggle" type="button" class="btn btn-outline" onclick="togglePlanStopwatch()">一時停止</button>
+                    <button id="planStopwatchApply" type="button" class="btn" style="background:#0f766e;color:#fff;" onclick="applyPlanStopwatch()">記録に反映</button>
+                    <button type="button" class="btn btn-outline" onclick="resetPlanStopwatch()">リセット</button>
+                </div>
+            </div>
             <div class="portal-plan-tabs" id="portalPlanTabs">
                 <button class="portal-plan-tab active" data-subject="all" onclick="setPortalPlanSubject('all')">全科目</button>
                 <button class="portal-plan-tab" data-subject="英語" onclick="setPortalPlanSubject('英語')">英語</button>
@@ -1999,7 +2016,7 @@
             </div>
             <div class="form-group">
                 <label class="form-label" for="modalTime">解答時間</label>
-                <select class="modal-input" id="modalTime"></select>
+                <input type="text" class="modal-input" id="modalTime" placeholder="例：1m1s" autocomplete="off">
             </div>
             <div class="form-group">
                 <label class="form-label" for="modalDate">実施日</label>
@@ -2257,8 +2274,8 @@
                             <input type="number" class="modal-input" id="peCellScoreInput" placeholder="得点">
                         </div>
                         <div class="form-group" style="flex:1;">
-                            <label class="form-label" for="peCellTimeInput">解答時間(分)</label>
-                            <input type="number" class="modal-input" id="peCellTimeInput" placeholder="時間">
+                            <label class="form-label" for="peCellTimeInput">解答時間</label>
+                            <input type="text" class="modal-input" id="peCellTimeInput" placeholder="例：1m1s" autocomplete="off">
                         </div>
                     </div>
                     <div class="form-group">
@@ -2375,7 +2392,7 @@
             </div>
             <div style="display:flex; gap:8px;">
                 <div class="form-group" style="flex:1;">
-                    <label class="form-label" for="adhocTaskMinutesInput">所要時間（分）</label>
+                    <label class="form-label" for="adhocTaskMinutesInput">予定時間（分）</label>
                     <input type="number" min="0" step="5" class="modal-input" id="adhocTaskMinutesInput" placeholder="例: 30">
                 </div>
                 <div class="form-group" style="flex:1;">
@@ -2389,10 +2406,14 @@
                 <label class="form-label" for="adhocTaskNoteInput">メモ</label>
                 <textarea class="modal-input" id="adhocTaskNoteInput" placeholder="補足や持ち物、提出先など" style="min-height:90px;"></textarea>
             </div>
+            <div class="form-group" id="adhocActualTimeGroup" hidden>
+                <label class="form-label" for="adhocActualTimeInput">実績時間</label>
+                <input type="text" class="modal-input" id="adhocActualTimeInput" placeholder="例：1m1s" autocomplete="off">
+            </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-danger-outline" id="adhocTaskDeleteBtn" onclick="deleteAdhocTask()" style="display:none; flex:0.55;">削除</button>
                 <button type="button" class="btn btn-outline" onclick="closeAdhocTaskModal()">キャンセル</button>
-                <button type="button" class="btn" style="background:#7c3aed; color:white;" onclick="saveAdhocTask()">保存</button>
+                <button type="button" class="btn" id="adhocTaskSaveBtn" style="background:#7c3aed; color:white;" onclick="saveAdhocTask()">保存</button>
             </div>
         </div>
     </div>
@@ -3741,8 +3762,8 @@
                             const rec = records[rKey];
                             if (!rec.history) {
                                 rec.history = [];
-                                if ((rec.mark && rec.mark !== "ー") || rec.time || rec.score || rec.note) {
-                                    rec.history.push({ mark: rec.mark || "ー", score: rec.score || "", time: rec.time || "", date: rec.date || "", note: rec.note || "" });
+                                if ((rec.mark && rec.mark !== "ー") || parseActualDuration(rec.time) !== null || rec.score || rec.note) {
+                                    rec.history.push({ mark: rec.mark || "ー", score: rec.score || "", time: displayActualDuration(rec.time), date: rec.date || "", note: rec.note || "" });
                                 }
                             }
                         });
@@ -3755,6 +3776,7 @@
                         migrateLegacyHomeworkGroups();
                         if (!store.planPriorities || typeof store.planPriorities !== "object") store.planPriorities = {};
                 if (!store.planPriorities || typeof store.planPriorities !== "object" || Array.isArray(store.planPriorities)) store.planPriorities = {};
+                migrateActualDurations(store);
                 saveStore();
             } catch (e) {
                 console.error("データの読み込み中にエラーが発生しました:", e);
@@ -3827,11 +3849,70 @@
             switchScreen("portalPlanListScreen");
         }
 
+        function parseActualDuration(value) {
+            const text = String(value ?? "").normalize("NFKC").trim();
+            if (!text) return null;
+            const legacy = text.match(/^(\d+)\s*(?:分|m)?$/i);
+            const precise = text.match(/^(?:(\d+)\s*(?:m|分)\s*)?(\d+)\s*(?:s|秒)$/i);
+            if (!legacy && !precise) return null;
+            const seconds = legacy ? Number(legacy[1]) * 60
+                : Number(precise[1] || 0) * 60 + Number(precise[2]);
+            return Number.isSafeInteger(seconds) ? seconds : null;
+        }
+
+        function formatActualDuration(seconds) {
+            return Math.floor(seconds / 60) + "m" + (seconds % 60) + "s";
+        }
+
+        function displayActualDuration(value) {
+            const seconds = parseActualDuration(value);
+            return seconds === null ? String(value ?? "") : formatActualDuration(seconds);
+        }
+
+        function readActualDuration(inputId) {
+            const input = document.getElementById(inputId);
+            if (!input.value.trim()) return "";
+            const seconds = parseActualDuration(input.value);
+            if (seconds !== null) return formatActualDuration(seconds);
+            alert("時間は 1m1s の形式で入力してください。数字だけの場合は分として扱います。");
+            input.focus();
+            return null;
+        }
+
+        function migrateActualDurations(state) {
+            const convert = (record, key) => {
+                if (record && /^\d+$/.test(String(record[key] ?? "").trim())) {
+                    record[key] = displayActualDuration(record[key]);
+                }
+            };
+            const convertHistory = history => {
+                if (Array.isArray(history)) history.forEach(entry => convert(entry, "time"));
+            };
+            for (const book of Object.values(state.books || {})) {
+                for (const [key, value] of Object.entries(book.data || {})) {
+                    if (/^\d+_\d+_history$/.test(key)) convertHistory(value);
+                    else if (/^\d+_\d+_time$/.test(key)) convert(book.data, key);
+                }
+            }
+            for (const exam of Object.values(state.pastExams || {})) {
+                for (const record of Object.values(exam.records || {})) {
+                    convert(record, "time");
+                    convertHistory(record?.history);
+                }
+            }
+            for (const task of state.adHocTasks || []) {
+                if (task?.completed && !Object.hasOwn(task, "actualTime")) {
+                    task.actualTime = displayActualDuration(task.minutes);
+                }
+                convert(task, "actualTime");
+            }
+        }
+
         function escapeHtml(value) {
             return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
         }
 
-        function openAdhocTaskModal(taskId = "") {
+        function openAdhocTaskModal(taskId = "", stopwatchTime = null) {
             if (!Array.isArray(store.adHocTasks)) store.adHocTasks = [];
             const task = taskId ? store.adHocTasks.find(t => t.id === taskId) : null;
             document.getElementById("adhocTaskIdInput").value = task ? task.id : "";
@@ -3843,17 +3924,25 @@
             document.getElementById("adhocTaskMinutesInput").value = task && task.minutes ? task.minutes : "";
             document.getElementById("adhocTaskPriorityInput").value = task ? (task.priority || "medium") : "medium";
             document.getElementById("adhocTaskNoteInput").value = task ? (task.note || "") : "";
+            document.getElementById("adhocActualTimeGroup").hidden = !task;
+            document.getElementById("adhocActualTimeInput").value = stopwatchTime ?? displayActualDuration(task?.actualTime);
+            document.getElementById("adhocTaskSaveBtn").textContent = stopwatchTime === null ? "保存" : "保存して完了";
             document.getElementById("adhocTaskDeleteBtn").style.display = task ? "block" : "none";
             document.getElementById("adhocTaskModal").classList.add("active");
             setTimeout(() => document.getElementById("adhocTaskTitleInput").focus(), 50);
         }
 
         function closeAdhocTaskModal() {
+            appliedPlanStopwatch = null;
             document.getElementById("adhocTaskModal").classList.remove("active");
         }
 
         function saveAdhocTask() {
             const id = document.getElementById("adhocTaskIdInput").value;
+            const actualTime = readActualDuration("adhocActualTimeInput");
+            if (actualTime === null) return;
+            const task = store.adHocTasks?.find(item => item.id === id);
+            const fromStopwatch = isAppliedPlanStopwatch({type:"adhoc", taskId:id});
             const title = document.getElementById("adhocTaskTitleInput").value.trim();
             const subject = document.getElementById("adhocTaskSubjectInput").value;
             const planDate = document.getElementById("adhocTaskDateInput").value;
@@ -3867,9 +3956,14 @@
                 id: id || `task_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,
                 title, subject, planDate,
                 minutes: minutesVal ? Math.max(0, parseInt(minutesVal, 10) || 0) : 0,
-                priority, note, completed: false,
+                priority, note, completed: !!task?.completed || fromStopwatch,
                 createdAt: new Date().toISOString()
             };
+            if (actualTime || task?.completed) payload.actualTime = actualTime;
+            if (fromStopwatch) {
+                payload.completedAt = new Date().toISOString();
+                discardPlanStopwatch();
+            }
             if (id) {
                 const idx = store.adHocTasks.findIndex(t => t.id === id);
                 if (idx >= 0) payload.createdAt = store.adHocTasks[idx].createdAt || payload.createdAt;
@@ -3889,6 +3983,7 @@
             const task = (store.adHocTasks || []).find(t => t.id === id);
             if (!task || !confirm(`「${task.title}」を削除しますか？`)) return;
             store.adHocTasks = store.adHocTasks.filter(t => t.id !== id);
+            if (planStopwatch?.key === getPortalPlanItemKey({type:"adhoc", taskId:id})) discardPlanStopwatch();
             saveStore();
             closeAdhocTaskModal();
             renderPortalPlanList();
@@ -3900,6 +3995,7 @@
             if (!confirm(`「${task.title}」を完了にしますか？`)) return;
             task.completed = true;
             task.completedAt = new Date().toISOString();
+            if (!Object.hasOwn(task, "actualTime")) task.actualTime = displayActualDuration(task.minutes);
             saveStore();
             renderPortalPlanList();
         }
@@ -4064,7 +4160,7 @@
                         const book = store.books[bId];
                         if (!book.data) book.data = {};
                         globalTotalBooks++;
-                        let activeTotalQ = 0; let answered = 0; let totalMin = 0;
+                        let activeTotalQ = 0; let answered = 0; let totalSeconds = 0;
                         let ownAttempts = 0;
                         let pairedAttempts = 0;
                         const commonTest = isCommonTestBook(bId);
@@ -4087,12 +4183,12 @@
                                         }
                                         ownAttempts += attempts;
                                         pairedAttempts += getPairedCommonTestHistory(bId, sec.id, q).filter(isRecordedCommonTestAttempt).length;
-                                    } else if (latest && (latest.mark === "〇" || latest.mark === "×" || latest.mark === "△" || (latest.time && latest.time !== ""))) {
+                                    } else if ((latest && ["〇", "×", "△"].includes(latest.mark)) || history.some(entry => parseActualDuration(entry?.time) !== null)) {
                                         answered++; globalAnsweredQ++;
                                     }
                                     if (history.length > 0) {
                                         history.forEach(h => { 
-                                            if (h && h.time) totalMin += parseInt(h.time, 10) || 0; 
+                                            if (h && h.time) totalSeconds += parseActualDuration(h.time) ?? 0; 
                                         });
                                     }
                                 }
@@ -4120,7 +4216,7 @@
                                         <span>${answered} / ${activeTotalQ}問</span>
                                     </div>
                                     <div class="book-stats-row">
-                                        <span>学習時間: ${Math.floor(totalMin/60)}時間${totalMin%60}分</span>
+                                        <span>学習時間: ${formatActualDuration(totalSeconds)}</span>
                                         ${commonTest ? '<span>' + commonTestAttemptBadge(false, isReview ? pairedAttempts : ownAttempts) + commonTestAttemptBadge(true, isReview ? ownAttempts : pairedAttempts) + '</span>' : ""}
                                     </div>
                                     <div class="progress-bar-bg">
@@ -4987,6 +5083,10 @@
                 if (Number.isInteger(planBaseline)) return list.slice(planBaseline).some(isRecordedCommonTestAttempt);
                 return !!planDate && list.some(h => isRecordedCommonTestAttempt(h) && h.date && h.date >= planDate);
             }
+            const recordedTimed = list.slice(Number.isInteger(planBaseline) ? planBaseline : 0).some(entry =>
+                parseActualDuration(entry?.time) !== null && (Number.isInteger(planBaseline) || (planDate && entry.date >= planDate))
+            );
+            if (recordedTimed) return true;
             const valid = list.filter(h => h && h.mark && h.mark !== "ー");
             const completedByNewEntry = Number.isInteger(planBaseline) && valid.length > planBaseline;
             const completedByDate = !!planDate && valid.some(h => h.date && h.date >= planDate);
@@ -5246,10 +5346,132 @@
             }).join("");
         }
 
+        const planStopwatchStorageKey = "study_plan_stopwatch_v1";
+        let planStopwatch = null;
+        let planStopwatchTimer = null;
+        let appliedPlanStopwatch = null;
+        let planStopwatchItem = null;
+
+        function loadPlanStopwatch() {
+            try {
+                const state = JSON.parse(sessionStorage.getItem(planStopwatchStorageKey));
+                if (typeof state?.key === "string" && Number.isFinite(state.elapsedMs)
+                    && state.elapsedMs >= 0 && (state.startedAt === null || Number.isFinite(state.startedAt))) planStopwatch = state;
+            } catch (error) {}
+        }
+
+        function savePlanStopwatch() {
+            try {
+                if (planStopwatch) sessionStorage.setItem(planStopwatchStorageKey, JSON.stringify(planStopwatch));
+                else sessionStorage.removeItem(planStopwatchStorageKey);
+            } catch (error) {}
+        }
+
+        function planStopwatchElapsedMs() {
+            if (!planStopwatch) return 0;
+            return planStopwatch.elapsedMs + (planStopwatch.startedAt === null ? 0 : Math.max(0, Date.now() - planStopwatch.startedAt));
+        }
+
+        function refreshPlanStopwatch() {
+            const panel = document.getElementById("planStopwatch");
+            const running = !!planStopwatch && planStopwatch.startedAt !== null;
+            panel.hidden = !planStopwatch;
+            if (running && planStopwatchTimer === null) planStopwatchTimer = setInterval(refreshPlanStopwatch, 250);
+            else if (!running && planStopwatchTimer !== null) {
+                clearInterval(planStopwatchTimer);
+                planStopwatchTimer = null;
+            }
+            if (!planStopwatch) return;
+            const seconds = Math.floor(planStopwatchElapsedMs() / 1000);
+            document.getElementById("planStopwatchTarget").textContent = planStopwatch.label;
+            document.getElementById("planStopwatchTime").textContent = formatActualDuration(seconds);
+            document.getElementById("planStopwatchToggle").textContent = running ? "一時停止" : "再開";
+            document.getElementById("planStopwatchApply").disabled = seconds === 0 || portalRescheduleMode || portalPriorityEditMode;
+        }
+
+        function startPlanStopwatch(item, label) {
+            const key = getPortalPlanItemKey(item);
+            if (planStopwatch) {
+                if (planStopwatch.key !== key) alert("計測中の予定を記録するか、リセットしてから別の計測を始めてください。");
+                else document.getElementById("planStopwatch").scrollIntoView({block:"nearest"});
+                return;
+            }
+            planStopwatch = {key, label, elapsedMs:0, startedAt:Date.now()};
+            planStopwatchItem = item;
+            savePlanStopwatch();
+            refreshPlanStopwatch();
+        }
+
+        function togglePlanStopwatch() {
+            if (!planStopwatch) return;
+            if (planStopwatch.startedAt === null) planStopwatch.startedAt = Date.now();
+            else {
+                planStopwatch.elapsedMs = planStopwatchElapsedMs();
+                planStopwatch.startedAt = null;
+            }
+            savePlanStopwatch();
+            refreshPlanStopwatch();
+        }
+
+        function discardPlanStopwatch() {
+            planStopwatch = null;
+            planStopwatchItem = null;
+            appliedPlanStopwatch = null;
+            savePlanStopwatch();
+            refreshPlanStopwatch();
+        }
+
+        function resetPlanStopwatch() {
+            if (planStopwatch && confirm("計測した時間をリセットしますか？")) discardPlanStopwatch();
+        }
+
+        function isAppliedPlanStopwatch(item) {
+            return !!planStopwatch && appliedPlanStopwatch?.key === planStopwatch.key
+                && appliedPlanStopwatch.key === getPortalPlanItemKey(item);
+        }
+
+        function applyPlanStopwatch() {
+            if (!planStopwatch || portalRescheduleMode || portalPriorityEditMode) return;
+            const seconds = Math.floor(planStopwatchElapsedMs() / 1000);
+            if (!seconds) return;
+            const item = planStopwatchItem;
+            if (!item || isPortalPlanCompleted(item)) {
+                alert("この予定は記録できる状態ではありません。");
+                return;
+            }
+            if (planStopwatch.startedAt !== null) togglePlanStopwatch();
+            const time = formatActualDuration(Math.floor(planStopwatchElapsedMs() / 1000));
+            appliedPlanStopwatch = {key:planStopwatch.key, attempt:item.history.length, time};
+            if (item.type === "book") {
+                currentBookId = item.bookId;
+                openModal(item.secId, item.qNum);
+            } else if (item.type === "pe") {
+                currentPESubject = item.subjKey;
+                openPECellModal(item.colId, item.qId);
+            } else {
+                openAdhocTaskModal(item.taskId, time);
+            }
+        }
+
+        function addPlanStopwatchButton(card, item, label) {
+            if (portalPriorityEditMode || portalRescheduleMode || isPortalPlanCompleted(item)) return;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn btn-outline plan-stopwatch-start";
+            button.textContent = "計測";
+            button.setAttribute("aria-label", "計測を開始 " + label);
+            button.addEventListener("click", event => {
+                event.stopPropagation();
+                startPlanStopwatch(item, label);
+            });
+            card.querySelector(".plan-record-actions, .adhoc-card-actions").prepend(button);
+        }
+
         function renderPortalPlanList() {
             const listEl = document.getElementById("portalPlanCardGrid");
             const badgeEl = document.getElementById("portalPlanCountBadge");
             listEl.innerHTML = "";
+            refreshPlanStopwatch();
             
             let allPlans = [];
 
@@ -5293,8 +5515,7 @@
                             const rec = subj.records[`${col.id}_${q.id}`];
                             if (rec && rec.plan) {
                                 const history = Array.isArray(rec.history) ? rec.history : [];
-                                const validHistory = history.filter(h => h && h.mark && h.mark !== "ー");
-                                const latest = validHistory.length > 0 ? validHistory[validHistory.length - 1] : { mark: "ー" };
+                                const latest = history.findLast(entry => entry && ((entry.mark && entry.mark !== "ー") || parseActualDuration(entry.time) !== null || entry.score)) || { mark: "ー" };
 
                                 const peSubjectNameMap = { "english":"英語", "math":"数学", "physics":"物理", "chemistry":"化学", "japanese":"国語" };
                                 allPlans.push({
@@ -5335,6 +5556,8 @@
                     history: []
                 });
             });
+
+            planStopwatchItem = planStopwatch ? allPlans.find(item => getPortalPlanItemKey(item) === planStopwatch.key) : null;
 
             // 予定がある科目だけタブを表示（「全科目」は常に表示）
             const subjectsWithPlans = new Set(allPlans.map(item => item.subject));
@@ -5524,6 +5747,7 @@
                 if (portalRescheduleMode) card.classList.add("reschedule-selecting");
                 if (isRescheduleSelected) card.classList.add("reschedule-selected");
                 
+                let stopwatchLabel = item.title;
                 let cardBgColor = "#ffffff";
                 let meta;
                 if (item.type === 'book') {
@@ -5599,6 +5823,7 @@
                         qDisplay = `${secLabel} ${item.secName} ${qNumLabel}`;
                     }
 
+                    stopwatchLabel = `${item.title} ${qDisplay.trim()}`;
                     const noteVal = getNote(item.secId, item.qNum);
                     const starsDisplay = item.diff > 0 ? "★".repeat(item.diff) : "";
                     const plannedTimeBadge = buildPortalPlanTimeBadge(item);
@@ -5619,10 +5844,12 @@
                             <div class="batsu-meta" style="color:${escapeHtml(planBookTextColor)};">
                                 <span>履歴: ${historyFlow || 'なし'}</span>
                                 <span>最終解答日: ${item.latest.date || '未記録'}</span>
-                                ${item.latest.time ? `<span>${supportsPortalPlanTargetTime(item) ? '実績時間' : '時間'}: ${item.latest.time}分</span>` : ''}
+                                ${item.latest.time ? `<span>${supportsPortalPlanTargetTime(item) ? '実績時間' : '時間'}: ${escapeHtml(displayActualDuration(item.latest.time))}</span>` : ''}
                             </div>
                         </div>
-                        <button class="btn btn-outline" style="border-color: ${isPastOrToday ? '#f59e0b' : meta.color}; color: var(--text-color); background: rgba(255,255,255,0.7);">記録</button>
+                        <div class="plan-record-actions">
+                            <button class="btn btn-outline" style="border-color: ${isPastOrToday ? '#f59e0b' : meta.color}; color: var(--text-color); background: rgba(255,255,255,0.7);">記録</button>
+                        </div>
                     `;
                     currentBookId = backup;
 
@@ -5678,6 +5905,7 @@
                         openAdhocTaskModal(item.taskId);
                     });
                 } else {
+                    stopwatchLabel = `${item.title} ${item.colName} ${item.qName}`;
                     let detailText = "";
                     if (item.subjKey === 'physics') {
                         detailText = `${item.rec.physField ? `分野:${item.rec.physField} ` : ''}${item.rec.physTheme ? `テーマ:${item.rec.physTheme}` : ''}`;
@@ -5699,10 +5927,12 @@
                             <div class="batsu-meta">
                                 <span>履歴: ${historyFlow || 'なし'}</span>
                                 <span>最終解答日: ${item.latest && item.latest.date ? item.latest.date : '未記録'} ${item.latest && item.latest.score ? `(${item.latest.score}点)` : ''}</span>
-                                ${item.latest && item.latest.time ? `<span>時間: ${item.latest.time}分</span>` : ''}
+                                ${item.latest && item.latest.time ? `<span>時間: ${escapeHtml(displayActualDuration(item.latest.time))}</span>` : ''}
                             </div>
                         </div>
-                        <button class="btn btn-outline" style="border-color: ${meta.color}; color: var(--text-color); background: rgba(255,255,255,0.7);">記録</button>
+                        <div class="plan-record-actions">
+                            <button class="btn btn-outline" style="border-color: ${meta.color}; color: var(--text-color); background: rgba(255,255,255,0.7);">記録</button>
+                        </div>
                     `;
                     card.addEventListener("click", () => {
                         if (portalRescheduleMode) { togglePortalRescheduleItem(item); return; }
@@ -5719,6 +5949,7 @@
                     card.appendChild(selectedBadge);
                 }
 
+                addPlanStopwatchButton(card, item, stopwatchLabel);
                 const expandedKeyForDate = portalPlanExpandedByDate[item.planDate] || "";
                 const summaryKeyForItem = getPortalPlanSummaryKey(item);
                 const showForHeaderFilter = !!expandedKeyForDate && (expandedKeyForDate === "all" || expandedKeyForDate === summaryKeyForItem);
@@ -5760,7 +5991,7 @@
                 const m = book.data[`${secId}_${qNum}_mark`];
                 const t = book.data[`${secId}_${qNum}_time`];
                 const d = book.data[`${secId}_${qNum}_date`];
-                if ((m && m !== "ー") || t || d) history = [{ mark: m || "ー", time: t || "", date: d || "" }];
+                if ((m && m !== "ー") || parseActualDuration(t) !== null || d) history = [{ mark: m || "ー", time: displayActualDuration(t), date: d || "" }];
                 else history = [];
                 book.data[`${secId}_${qNum}_history`] = history;
             }
@@ -6070,7 +6301,7 @@
                 let mColor = latest.mark === "〇" ? "#10b981" : (latest.mark === "×" ? "#e11d48" : "#9ca3af");
                 latestStatus += `<span style="color:${mColor}">${latest.mark}</span>`;
             }
-            if (latest.time) latestStatus += `${latestStatus ? ' ' : ''}${latest.time}分`;
+            if (latest.time) latestStatus += `${latestStatus ? ' ' : ''}${escapeHtml(displayActualDuration(latest.time))}`;
 
             let planBadge = "";
             if (storedPlanDate && !planConsumed) {
@@ -6110,7 +6341,7 @@
             const recent = date && date === currentBookLatestHistoryDate ? " cell-date-latest" : "";
             const score = latest.score != null && latest.score !== "" ? `${escapeHtml(latest.score)}点` : "";
             const mark = latest.mark && latest.mark !== "ー" ? escapeHtml(latest.mark) : "";
-            const time = latest.time ? `${escapeHtml(latest.time)}分` : "";
+            const time = latest.time ? escapeHtml(displayActualDuration(latest.time)) : "";
             return `<div class="common-test-cell-result">${badge}<strong>${[mark, score, time].filter(Boolean).join(" ")}</strong><span class="cell-date${recent}" title="${escapeHtml(date)}">${escapeHtml(shortDate)}</span></div>`;
         }
 
@@ -6163,7 +6394,7 @@
             const chk3 = document.getElementById("star3-check")?.checked ?? true;
 
             let star1 = 0, star2 = 0, star3 = 0;
-            let answered = 0, correct = 0, totalMinutes = 0, activeTotalQ = 0;
+            let answered = 0, correct = 0, totalSeconds = 0, activeTotalQ = 0;
             let blueCount = 0, redCount = 0, yellowCount = 0;
 
             if(book.sections) book.sections.forEach(sec => {
@@ -6205,7 +6436,7 @@
                         }
                     }
 
-                    history.forEach(h => { if (h && h.time) totalMinutes += parseInt(h.time, 10) || 0; });
+                    history.forEach(h => { if (h && h.time) totalSeconds += parseActualDuration(h.time) ?? 0; });
                 }
             });
 
@@ -6216,7 +6447,7 @@
             document.getElementById("yellow-count").innerText = yellowCount;
             document.getElementById("progress-percent").innerText = (activeTotalQ > 0 ? ((answered / activeTotalQ) * 100).toFixed(1) : "0.0") + " %";
             document.getElementById("accuracy-rate").innerText = (answered > 0 ? ((correct / answered) * 100).toFixed(1) : "0.0") + " %";
-            document.getElementById("total-time").innerText = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)}時間 ${totalMinutes % 60}分` : `${totalMinutes}分`;
+            document.getElementById("total-time").innerText = formatActualDuration(totalSeconds);
             const starCountsEl = document.getElementById("star-counts");
             if (starCountsEl) starCountsEl.innerText = `${star1} / ${star2} / ${star3}`;
         }
@@ -6298,7 +6529,7 @@
                         <div class="batsu-info">
                             <div class="batsu-q-title"><span>${qDisplay}</span>${starsDisplay ? `<span style="color:#d97706; font-size:0.8rem; letter-spacing:-1px;">${starsDisplay}</span>` : ''}${statusTag}</div>
                             ${noteVal ? `<div style="font-size:0.75rem; color:${meta.text}; margin-top:2px; font-weight:normal;">📝 備考: ${noteVal}</div>` : ''}
-                            <div class="batsu-meta"><span>履歴: ${historyFlow}</span><span>最終解答日: ${item.latest.date || '未記録'}</span>${item.latest.time ? `<span>時間: ${item.latest.time}分</span>` : ''}</div>
+                            <div class="batsu-meta"><span>履歴: ${historyFlow}</span><span>最終解答日: ${item.latest.date || '未記録'}</span>${item.latest.time ? `<span>時間: ${escapeHtml(displayActualDuration(item.latest.time))}</span>` : ''}</div>
                         </div>
                         <button class="btn btn-outline" style="border-color: ${item.statusColor === 'yellow' ? '#fcd34d' : '#fda4af'}; color: ${item.statusColor === 'yellow' ? '#d97706' : '#e11d48'}; background: rgba(255,255,255,0.7);">再挑戦</button>
                     `;
@@ -6387,7 +6618,7 @@
                         <div class="batsu-info">
                             <div class="batsu-q-title"><span>${qDisplay}</span><span style="color:#d97706; font-size:0.8rem; letter-spacing:-1px;">${starsDisplay}</span>${statusTag}</div>
                             ${noteVal ? `<div style="font-size:0.75rem; color:${meta.text}; margin-top:2px; font-weight:normal;">📝 備考: ${noteVal}</div>` : ''}
-                            <div class="batsu-meta"><span>履歴: ${historyFlow || 'なし'}</span><span>最終解答日: ${item.latest.date || '未記録'}</span>${item.latest.time ? `<span>時間: ${item.latest.time}分</span>` : ''}</div>
+                            <div class="batsu-meta"><span>履歴: ${historyFlow || 'なし'}</span><span>最終解答日: ${item.latest.date || '未記録'}</span>${item.latest.time ? `<span>時間: ${escapeHtml(displayActualDuration(item.latest.time))}</span>` : ''}</div>
                         </div>
                         <button class="btn btn-outline" style="border-color: ${meta.color}; color: var(--text-color); background: rgba(255,255,255,0.7);">記録</button>
                     `;
@@ -6475,7 +6706,7 @@
             } else {
                 historyListEl.innerHTML = history.map((h, i) => {
                     if(!h) return '';
-                    const t = h.time ? `${h.time}分` : '';
+                    const t = h.time ? `${escapeHtml(displayActualDuration(h.time))}` : '';
                     const d = h.date || '';
                     const s = h.score != null && h.score !== '' ? `${escapeHtml(h.score)}点` : '';
                     return `
@@ -6503,7 +6734,7 @@
             const rows = history.map((entry, index) => {
                 if (!isRecordedCommonTestAttempt(entry)) return "";
                 const score = entry.score != null && entry.score !== "" ? `${escapeHtml(entry.score)}点` : "";
-                const time = entry.time ? `${escapeHtml(entry.time)}分` : "";
+                const time = entry.time ? escapeHtml(displayActualDuration(entry.time)) : "";
                 const rowAction = editable ? ` onclick="selectHistoryAttempt(${index})"` : "";
                 return `<div class="history-item${editable ? "" : " readonly"}"${rowAction}>
                     <span><strong>${index + 1}回目</strong> ${escapeHtml(entry.mark || "ー")} ${score}</span>
@@ -6531,19 +6762,22 @@
                 const entry = history[selectedIdx];
                 setTempMark(entry.mark || "ー");
                 document.getElementById("modalScoreInput").value = entry.score ?? "";
-                document.getElementById("modalTime").value = entry.time || "";
+                document.getElementById("modalTime").value = displayActualDuration(entry.time);
                 document.getElementById("modalDate").value = entry.date || formatLocalDate(new Date());
                 deleteBtn.style.display = "block"; 
             } else {
                 setTempMark("ー");
                 document.getElementById("modalScoreInput").value = "";
-                document.getElementById("modalTime").value = "";
+                document.getElementById("modalTime").value = appliedPlanStopwatch?.time ?? "";
                 document.getElementById("modalDate").value = formatLocalDate(new Date());
                 deleteBtn.style.display = "none"; 
             }
         }
 
-        function closeModal() { document.getElementById("inputModal").classList.remove("active"); }
+        function closeModal() {
+            appliedPlanStopwatch = null;
+            document.getElementById("inputModal").classList.remove("active");
+        }
 
         function deleteModalData() {
             if (!confirm("この回の記録を削除しますか？")) return;
@@ -6559,7 +6793,7 @@
 
                 const book = store.books[currentBookId];
                 const baselineKey = `${secId}_${qNum}_planBaseline`;
-                if (isCommonTestBook() && Number.isInteger(book.data[baselineKey]) && selectedIdx < book.data[baselineKey]) {
+                if (Number.isInteger(book.data[baselineKey]) && selectedIdx < book.data[baselineKey]) {
                     book.data[baselineKey]--;
                 }
                 book.data[`${secId}_${qNum}_history`] = history;
@@ -6693,9 +6927,11 @@
                 return;
             }
 
+            const time = readActualDuration("modalTime");
+            if (time === null) return;
             const newEntry = {
                 mark: tempMark,
-                time: document.getElementById("modalTime").value,
+                time,
                 date: document.getElementById("modalDate").value
             };
             if (commonTest) newEntry.score = scoreValue;
@@ -6708,14 +6944,16 @@
                 const planKey = `${secId}_${qNum}_plan`;
                 const baselineKey = `${secId}_${qNum}_planBaseline`;
                 if (book && book.data && book.data[planKey] && !Number.isInteger(book.data[baselineKey])) {
-                    const validBefore = commonTest ? history.length : history.filter(h => h && h.mark && h.mark !== "ー").length;
+                    const validBefore = history.length;
                     book.data[baselineKey] = validBefore;
                 }
                 history.push(newEntry);
             }
 
             book.data[`${secId}_${qNum}_history`] = history;
-            
+            if (time && isAppliedPlanStopwatch({type:"book", bookId:currentBookId, secId, qNum}) && selectedIdx === history.length - 1 && selectedIdx === appliedPlanStopwatch.attempt) {
+                discardPlanStopwatch();
+            }
 
             const td = document.getElementById(`cell_${secId}_${qNum}`);
             if (td) renderCellContent(td, secId, qNum, null);
@@ -6887,6 +7125,8 @@
                     const importedStore = JSON.parse(e.target.result);
                     if (importedStore && importedStore.books) {
                         store = importedStore;
+                        migrateActualDurations(store);
+                        discardPlanStopwatch();
                         updateZkaiPracticeEditions(store.books);
                         applyCommonTestTargetTimes(store.books);
                         initializeCommonTestReviews(store);
@@ -7464,16 +7704,15 @@
 
             let totalNew = 0;
             let totalRev = 0;
-            let totalMin = 0;
+            let totalSeconds = 0;
             let totalAdhoc = 0;
-            let totalAdhocMin = 0;
             const reportItems = [];
 
             Object.keys(store.books).forEach(bId => {
                 const book = store.books[bId];
                 let bookNew = 0;
                 let bookRev = 0;
-                let bookMin = 0;
+                let bookSeconds = 0;
                 const bookCellMap = new Map();
                 const commonTest = isCommonTestBook(bId);
 
@@ -7486,16 +7725,16 @@
                             if (!h || !(h.date >= fromDate && h.date <= toDate)) return;
                             if (!commonTest && !(h.mark === "〇" || h.mark === "×" || h.mark === "△" || (h.time && h.time !== ""))) return;
                             if (commonTest ? !isCommonTestReviewBook(bId) : index === 0) bookNew++; else bookRev++;
-                            if (h.time) bookMin += parseInt(h.time, 10) || 0;
+                            if (h.time) bookSeconds += parseActualDuration(h.time) ?? 0;
                             bookCellMap.set(`${sec.id}_${q}`, { secId: sec.id, qNum: q });
                         });
                     }
                 });
 
-                if (bookNew > 0 || bookRev > 0 || bookMin > 0) {
+                if (bookNew > 0 || bookRev > 0 || bookSeconds > 0) {
                     totalNew += bookNew;
                     totalRev += bookRev;
-                    totalMin += bookMin;
+                    totalSeconds += bookSeconds;
                     const reportCells = Array.from(bookCellMap.values());
                     const encodedReportCells = encodeURIComponent(JSON.stringify(reportCells));
                     const subject = book.subject || "その他";
@@ -7519,7 +7758,7 @@
                                     ${commonTest ? commonTestAttemptBadge(false, bookNew) + commonTestAttemptBadge(true, bookRev) : `
                                     <span>🆕 新規: <strong style="color: var(--primary-color);">${bookNew}</strong> 問</span>
                                     <span>🔄 復習: <strong style="color: #f59e0b;">${bookRev}</strong> 回</span>`}
-                                    <span>⏱️ 時間: <strong>${Math.floor(bookMin/60)}時間${bookMin%60}分</strong></span>
+                                    <span>⏱️ 時間: <strong>${formatActualDuration(bookSeconds)}</strong></span>
                                     <span>対象セル: <strong>${reportCells.length}</strong> 個</span>
                                 </div>
                             </div>
@@ -7527,6 +7766,24 @@
                     });
                 }
             });
+
+            // 過去問・模試の実績時間も全体の合計に含める。
+            for (const exam of Object.values(store.pastExams || {})) {
+                let seconds = 0;
+                for (const record of Object.values(exam.records || {})) {
+                    const history = Array.isArray(record.history) ? record.history : [record];
+                    for (const entry of history) {
+                        if (entry?.date >= fromDate && entry.date <= toDate) seconds += parseActualDuration(entry.time) ?? 0;
+                    }
+                }
+                if (!seconds) continue;
+                totalSeconds += seconds;
+                const subject = exam.title || "その他";
+                reportItems.push({
+                    type: "exam", group: getReportGroup(subject), subject, title: "過去問・模試",
+                    html: `<div class="report-exam-time"><strong>過去問・模試</strong>　時間: ${formatActualDuration(seconds)}</div>`
+                });
+            }
 
             // 完了した単発タスクも実績として集計する
             const adhocDone = (Array.isArray(store.adHocTasks) ? store.adHocTasks : []).filter(task => {
@@ -7539,13 +7796,12 @@
 
             if (adhocDone.length > 0) {
                 totalAdhoc = adhocDone.length;
-                totalAdhocMin = adhocDone.reduce((sum, task) => sum + (parseInt(task.minutes, 10) || 0), 0);
-                totalMin += totalAdhocMin;
+                totalSeconds += adhocDone.reduce((sum, task) => sum + (parseActualDuration(task.actualTime ?? task.minutes) ?? 0), 0);
                 const priorityLabel = { high: '高', medium: '中', low: '低' };
 
                 adhocDone.forEach(task => {
                     const completedDate = formatLocalDate(new Date(task.completedAt));
-                    const min = parseInt(task.minutes, 10) || 0;
+                    const time = displayActualDuration(task.actualTime ?? task.minutes);
                     const subject = task.subject || 'その他';
                     reportItems.push({
                         type: "adhoc",
@@ -7562,7 +7818,7 @@
                                     </div>
                                     <span style="white-space:nowrap; color:#64748b; font-size:0.75rem;">${completedDate}</span>
                                 </div>
-                                <div style="margin-top:4px; font-size:0.75rem; color:#475569;">優先度 ${priorityLabel[task.priority] || '中'}${min ? ` ・ ${min}分` : ''}</div>
+                                <div style="margin-top:4px; font-size:0.75rem; color:#475569;">優先度 ${priorityLabel[task.priority] || '中'}${time ? ` ・ ${escapeHtml(time)}` : ''}</div>
                                 ${task.note ? `<div style="margin-top:3px; font-size:0.75rem; color:#64748b;">${escapeHtml(task.note)}</div>` : ''}
                             </div>
                         `
@@ -7588,7 +7844,7 @@
                 const sa = subjectRank(a.group, a.subject);
                 const sb = subjectRank(b.group, b.subject);
                 if (sa !== sb) return sa - sb;
-                if (a.type !== b.type) return a.type === "book" ? -1 : 1;
+                if (a.type !== b.type) return ["book", "exam", "adhoc"].indexOf(a.type) - ["book", "exam", "adhoc"].indexOf(b.type);
                 if (a.type === "adhoc" && b.type === "adhoc") return new Date(a.completedAt) - new Date(b.completedAt);
                 return String(a.title).localeCompare(String(b.title), 'ja');
             });
@@ -7623,7 +7879,7 @@
                         <span>新規: <strong>${totalNew}</strong> 問</span>
                         <span>復習: <strong>${totalRev}</strong> 回</span>
                         <span>単発: <strong>${totalAdhoc}</strong> 件</span>
-                        <span>時間: <strong>${Math.floor(totalMin/60)}時間${totalMin%60}分</strong></span>
+                        <span>時間: <strong>${formatActualDuration(totalSeconds)}</strong></span>
                     </div>
                 </div>
             `;
@@ -7952,7 +8208,7 @@
                             const rec = subj.records[`${col.id}_${q.id}`] || { history: [] };
                             const history = Array.isArray(rec.history) ? rec.history : [];
                             const validHistory = history.filter(h => h && h.mark && h.mark !== "ー");
-                            const latest = validHistory.length > 0 ? validHistory[validHistory.length - 1] : {};
+                            const latest = history.findLast(entry => entry && ((entry.mark && entry.mark !== "ー") || parseActualDuration(entry.time) !== null || entry.score)) || {};
                             
                             let flowHtml = "ー";
                             if (history.length > 0) {
@@ -7968,10 +8224,10 @@
                             
                             let detail = "";
                             if(latest.score) detail += `${latest.score}点`;
-                            if(latest.time) detail += (detail ? ` / ` : "") + `${latest.time}分`;
+                            if(latest.time) detail += (detail ? ` / ` : "") + `${escapeHtml(displayActualDuration(latest.time))}`;
 
                             let cellBgClass = "";
-                            const latestMark = latest.mark || "ー";
+                            const latestMark = validHistory.at(-1)?.mark || "ー";
                             const prevMark = validHistory.length > 1 ? validHistory[validHistory.length - 2].mark : null;
 
                             if (latestMark === "×" || latestMark === "△") {
@@ -8164,7 +8420,7 @@
             } else {
                 historyListEl.innerHTML = history.map((h, i) => {
                     if(!h) return "";
-                    const t = h.time ? `${h.time}分` : '';
+                    const t = h.time ? `${escapeHtml(displayActualDuration(h.time))}` : '';
                     const d = h.date || '';
                     const s = h.score ? `${h.score}点` : '';
                     return `
@@ -8183,7 +8439,7 @@
             select.innerHTML += `<option value="${newIndex}">${newIndex + 1}回目 (新規)</option>`;
             select.value = newIndex;
 
-            onPEAttemptChange(); 
+            onPEAttemptChange();
 
             document.getElementById("peCellModal").classList.add("active");
         }
@@ -8204,22 +8460,25 @@
             if (selectedIdx < history.length && history[selectedIdx]) {
                 const entry = history[selectedIdx];
                 setTempPEMark(entry.mark || "ー");
-                document.getElementById("peCellScoreInput").value = entry.score || "";
-                document.getElementById("peCellTimeInput").value = entry.time || "";
+                document.getElementById("peCellScoreInput").value = entry.score ?? "";
+                document.getElementById("peCellTimeInput").value = displayActualDuration(entry.time);
                 document.getElementById("peCellDateInput").value = entry.date || formatLocalDate(new Date());
                 document.getElementById("peCellNoteInput").value = entry.note || "";
                 deleteBtn.style.display = "block"; 
             } else {
                 setTempPEMark("ー");
                 document.getElementById("peCellScoreInput").value = "";
-                document.getElementById("peCellTimeInput").value = "";
+                document.getElementById("peCellTimeInput").value = appliedPlanStopwatch?.time ?? "";
                 document.getElementById("peCellDateInput").value = formatLocalDate(new Date());
                 document.getElementById("peCellNoteInput").value = "";
                 deleteBtn.style.display = "none"; 
             }
         }
 
-        function closePECellModal() { document.getElementById("peCellModal").classList.remove("active"); }
+        function closePECellModal() {
+            appliedPlanStopwatch = null;
+            document.getElementById("peCellModal").classList.remove("active");
+        }
 
         function deletePECellData() {
             if (!confirm("この回の記録を削除しますか？")) return;
@@ -8233,6 +8492,7 @@
             
             if (selectedIdx < rec.history.length) {
                 rec.history.splice(selectedIdx, 1);
+                if (Number.isInteger(rec.planBaseline) && selectedIdx < rec.planBaseline) rec.planBaseline--;
                 
 
                 saveStore();
@@ -8253,6 +8513,8 @@
             const subj = store.pastExams[currentPESubject];
             const { colId, qId } = activePECell;
             const inputDate = document.getElementById("peCellDateInput").value;
+            const time = readActualDuration("peCellTimeInput");
+            if (time === null) return;
             const selectedIdx = parseInt(document.getElementById("peModalAttempt").value, 10);
             
             if(!subj.records) subj.records = {};
@@ -8277,7 +8539,7 @@
             const attemptData = {
                 mark: tempPEMark,
                 score: document.getElementById("peCellScoreInput").value,
-                time: document.getElementById("peCellTimeInput").value,
+                time,
                 date: inputDate,
                 note: document.getElementById("peCellNoteInput").value
             };
@@ -8287,12 +8549,15 @@
                 rec.history[selectedIdx] = attemptData;
             } else {
                 if (rec.plan && !Number.isInteger(rec.planBaseline)) {
-                    rec.planBaseline = rec.history.filter(h => h && h.mark && h.mark !== "ー").length;
+                    rec.planBaseline = rec.history.length;
                 }
                 rec.history.push(attemptData);
             }
             
             
+            if (time && isAppliedPlanStopwatch({type:"pe", subjKey:currentPESubject, colId, qId}) && selectedIdx === rec.history.length - 1 && selectedIdx === appliedPlanStopwatch.attempt) {
+                discardPlanStopwatch();
+            }
             if (inputDate) lastUsedPEDate = inputDate;
             saveStore();
             closePECellModal();
@@ -8416,12 +8681,6 @@
         // ----------------------------------------------------
         window.onload = function() {
             try {
-                const sel = document.getElementById("modalTime");
-                if (sel) {
-                    sel.innerHTML = '<option value="">未入力</option>';
-                    for (let i = 1; i <= 60; i++) sel.innerHTML += `<option value="${i}">${i}分</option>`;
-                }
-
                 document.querySelectorAll(".mark-opt-btn").forEach(btn => {
                     btn.addEventListener("click", function() { setTempMark(this.getAttribute("data-val")); });
                 });
@@ -8439,6 +8698,7 @@
                 });
                 
                 loadStore();
+                loadPlanStopwatch();
                 showDashboard();
             } catch (e) {
                 console.error("起動時にエラーが発生しました:", e);
