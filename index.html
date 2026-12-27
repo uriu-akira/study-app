@@ -1576,7 +1576,7 @@
             <button type="button" class="btn btn-outline plan-stopwatch-reset" onclick="resetPlanStopwatch()">リセット</button>
         </div>
         <div id="planStopwatchLockControls" class="plan-stopwatch-lock" hidden>
-            <button id="planStopwatchLockButton" type="button" class="btn btn-outline" aria-pressed="false" onclick="togglePlanStopwatchLockControls()">ロック画面操作</button>
+            <button id="planStopwatchLockButton" type="button" class="btn btn-outline" aria-pressed="false" onclick="handlePlanStopwatchLockButton()">ロック画面操作</button>
             <p id="planStopwatchLockStatus" aria-live="polite">オンにすると、対応端末のメディア操作欄で一時停止・再開できます。無音の音声を使うため、他の音楽や動画が止まる場合があります。</p>
         </div>
     </dialog>
@@ -5384,6 +5384,7 @@
         }
 
         const planStopwatchStorageKey = "study_plan_stopwatch_v1";
+        const autoPlanStopwatchLockControls = /\biPhone\b/.test(navigator.userAgent);
         let planStopwatch = null;
         let planStopwatchTimer = null;
         let appliedPlanStopwatch = null;
@@ -5414,6 +5415,7 @@
             const dialog = document.getElementById("planStopwatch");
             refreshPlanStopwatch();
             if (!dialog.open) dialog.showModal();
+            if (autoPlanStopwatchLockControls) connectPlanStopwatchLockControls();
         }
 
         function closePlanStopwatchWindow() {
@@ -5452,7 +5454,7 @@
 
 
         // The OS exposes lock-screen media buttons only while a media session is active.
-        // Opt in per measurement. The silent track is local and the timer still uses wall-clock time.
+        // The silent track is local and the timer still uses wall-clock time.
         let planStopwatchAudio = null;
 
         function makeStopwatchSilence() {
@@ -5504,9 +5506,13 @@
             if (planStopwatchAudio !== audio) return;
             if (planStopwatch.startedAt === null) audio.pause();
             updateStopwatchMediaState();
+            document.getElementById("planStopwatchLockStatus").textContent = autoPlanStopwatchLockControls
+                ? "ロック画面操作は自動でオンです。経過時間の表示はブラウザーによって異なります。"
+                : "対応端末のメディア操作欄で一時停止・再開できます。経過時間の表示は端末やブラウザーによって異なります。";
         }
 
-        function disablePlanStopwatchLockControls(message = "ロック画面操作はオフです。") {
+        function disablePlanStopwatchLockControls(message = autoPlanStopwatchLockControls
+            ? "計測画面を開くと、ロック画面操作が自動で再接続されます。" : "ロック画面操作はオフです。") {
             const audio = planStopwatchAudio;
             if (!audio) return;
             planStopwatchAudio = null;
@@ -5522,14 +5528,21 @@
             session.metadata = null;
             session.playbackState = "none";
             try { session.setPositionState?.(); } catch (error) {}
-            document.getElementById("planStopwatchLockButton").setAttribute("aria-pressed", "false");
+            if (!autoPlanStopwatchLockControls) {
+                document.getElementById("planStopwatchLockButton").setAttribute("aria-pressed", "false");
+            }
             document.getElementById("planStopwatchLockStatus").textContent = message;
         }
 
-        function togglePlanStopwatchLockControls() {
+        function handlePlanStopwatchLockButton() {
+            if (planStopwatchAudio && !autoPlanStopwatchLockControls) disablePlanStopwatchLockControls();
+            else connectPlanStopwatchLockControls();
+        }
+
+        function connectPlanStopwatchLockControls() {
             if (!planStopwatch || typeof navigator.mediaSession?.setActionHandler !== "function") return;
             if (planStopwatchAudio) {
-                disablePlanStopwatchLockControls();
+                if (planStopwatchAudio.paused && planStopwatch.startedAt !== null) playStopwatchMedia(planStopwatchAudio);
                 return;
             }
             const session = navigator.mediaSession;
@@ -5547,15 +5560,16 @@
                 return;
             }
             audio.addEventListener("pause", () => {
-                if (planStopwatchAudio === audio && planStopwatch.startedAt !== null) {
+                if (planStopwatchAudio === audio && audio.paused && planStopwatch.startedAt !== null) {
                     updateStopwatchMediaState();
-                    document.getElementById("planStopwatchLockStatus").textContent =
-                        "メディア操作が中断されました。必要なら連携を入れ直してください。計測は継続中です。";
+                    document.getElementById("planStopwatchLockStatus").textContent = autoPlanStopwatchLockControls
+                        ? "メディア操作が中断されました。「ロック画面操作を再接続」で再試行できます。計測は継続中です。"
+                        : "メディア操作が中断されました。必要なら連携を入れ直してください。計測は継続中です。";
                 }
             });
-            document.getElementById("planStopwatchLockButton").setAttribute("aria-pressed", "true");
-            document.getElementById("planStopwatchLockStatus").textContent =
-                "対応端末のメディア操作欄で一時停止・再開できます。経過時間の表示は端末やブラウザーによって異なります。";
+            if (!autoPlanStopwatchLockControls) {
+                document.getElementById("planStopwatchLockButton").setAttribute("aria-pressed", "true");
+            }
             updateStopwatchMediaState();
             playStopwatchMedia(audio);
         }
@@ -5569,7 +5583,10 @@
             }
             savePlanStopwatch();
             refreshPlanStopwatch();
-            if (!planStopwatchAudio) return;
+            if (!planStopwatchAudio) {
+                if (running && autoPlanStopwatchLockControls) connectPlanStopwatchLockControls();
+                return;
+            }
             if (running) playStopwatchMedia(planStopwatchAudio);
             else planStopwatchAudio.pause();
             updateStopwatchMediaState();
@@ -8871,6 +8888,13 @@
                 loadPlanStopwatch();
                 document.getElementById("planStopwatchLockControls").hidden =
                     typeof navigator.mediaSession?.setActionHandler !== "function";
+                if (autoPlanStopwatchLockControls) {
+                    const button = document.getElementById("planStopwatchLockButton");
+                    button.removeAttribute("aria-pressed");
+                    button.textContent = "ロック画面操作を再接続";
+                    document.getElementById("planStopwatchLockStatus").textContent =
+                        "ロック画面操作は計測開始時に自動でオンになります。";
+                }
                 document.addEventListener("visibilitychange", () => {
                     if (document.visibilityState !== "visible" || !planStopwatch) return;
                     refreshPlanStopwatch();
